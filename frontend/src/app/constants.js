@@ -4,4 +4,5 @@ export const CREATE_TEMPLATE_VALUE = "__create_template__";
 export const CREATE_RECEIVABLE_PERSON_VALUE = "__create_receivable_person__";
 export const BRAND_MARK_SRC = `${import.meta.env.BASE_URL}transparent-image.png`;
 export const MONTHS_VIEW_MODE_KEY = "months-view-mode";
+export const MONTH_CALENDAR_HEATMAP_KEY = "month-calendar-heatmap";
 export const MOBILE_MEDIA_QUERY = "(max-width: 767px)";

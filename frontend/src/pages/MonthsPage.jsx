@@ -9,7 +9,7 @@ import { useAuth } from "../hooks/useAuth.jsx";
 import { useI18n } from "../i18n/index.ts";
 import { formatMoney } from "../utils/format.js";
 import { getMonthPeriod, quickAddDate, todayIsoDate } from "../app/helpers.js";
-import { MONTHS_VIEW_MODE_KEY } from "../app/constants.js";
+import { MOBILE_MEDIA_QUERY, MONTHS_VIEW_MODE_KEY } from "../app/constants.js";
 import { getMonthSummary } from "../api/api.js";
 
 const MONTHS_TUTORIAL_VERSION = 1;
@@ -198,7 +198,28 @@ export default function MonthsPage({ monthData, summary, monthCards, invoices = 
   const { user, completeTutorial } = useAuth();
   const { t, language } = useI18n();
   const tt = (key, pt, values) => language === "en-US" ? t(key, values) : pt;
-  const tutorialContent = useMemo(() => getTutorialContent(language), [language]);
+  const [mobileView, setMobileView] = useState(() => (
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia(MOBILE_MEDIA_QUERY).matches
+      : false
+  ));
+  const tutorialContent = useMemo(() => {
+    const content = getTutorialContent(language);
+    if (!mobileView) return content;
+    return {
+      ...content,
+      steps: content.steps
+        .filter((step) => step.target !== "calendar")
+        .map((step, index) => index === 2 ? {
+          ...step,
+          eyebrow: language === "en-US" ? "Two ways to view" : "Duas visualizações",
+          title: language === "en-US" ? "Switch between Table and Cards" : "Alterne entre Tabela e Cards",
+          description: language === "en-US"
+            ? "Use Table for detailed management and Cards to compare months. Your preferred view is remembered."
+            : "Use a Tabela para administrar em detalhes e os Cards para comparar meses. Sua preferência fica salva."
+        } : step)
+    };
+  }, [language, mobileView]);
   const tableRef = useRef(null);
   const [pendingTableScroll, setPendingTableScroll] = useState(false);
   const [todayJump, setTodayJump] = useState(0);
@@ -212,6 +233,7 @@ export default function MonthsPage({ monthData, summary, monthCards, invoices = 
     const saved = localStorage.getItem(MONTHS_VIEW_MODE_KEY);
     return ["cards", "table", "calendar"].includes(saved) ? saved : "table";
   });
+  const visibleViewMode = mobileView && viewMode === "calendar" ? "table" : viewMode;
   const orderedMonthCards = useMemo(() => {
     return [...monthCards].sort((left, right) => {
       const leftIndex = Number(left.year) * 12 + Number(left.month);
@@ -246,20 +268,30 @@ export default function MonthsPage({ monthData, summary, monthCards, invoices = 
   const tutorialYear = sortedYears.includes(currentYear) ? currentYear : sortedYears[0];
 
   const changeView = (mode) => {
+    if (mobileView && mode === "calendar") return;
     setViewMode(mode);
     localStorage.setItem(MONTHS_VIEW_MODE_KEY, mode);
   };
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return undefined;
+    const media = window.matchMedia(MOBILE_MEDIA_QUERY);
+    const update = () => setMobileView(media.matches);
+    update();
+    media.addEventListener?.("change", update);
+    return () => media.removeEventListener?.("change", update);
+  }, []);
 
   useLayoutEffect(() => {
     if (!tutorialOpen) return;
     const target = tutorialContent.steps[tutorialStep]?.target;
     if (target === "history" || target === "month-card") setViewMode("cards");
-    if (target === "calendar") setViewMode("calendar");
+    if (target === "calendar" && !mobileView) setViewMode("calendar");
     if (["table", "entries", "summary", "new"].includes(target) || (target === "views" && tutorialStep === tutorialContent.steps.length - 1)) setViewMode("table");
     if (target === "month-card" && tutorialYear) {
       setExpandedYears((previous) => previous[tutorialYear] ? previous : { ...previous, [tutorialYear]: true });
     }
-  }, [tutorialContent, tutorialOpen, tutorialStep, tutorialYear]);
+  }, [mobileView, tutorialContent, tutorialOpen, tutorialStep, tutorialYear]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -334,26 +366,26 @@ export default function MonthsPage({ monthData, summary, monthCards, invoices = 
   }, [onOverlayChange]);
 
   useEffect(() => {
-    if (viewMode !== "table" || !pendingTableScroll) return undefined;
+    if (visibleViewMode !== "table" || !pendingTableScroll) return undefined;
     const frame = requestAnimationFrame(() => {
       tableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       setPendingTableScroll(false);
     });
     return () => cancelAnimationFrame(frame);
-  }, [pendingTableScroll, viewMode, year, month]);
+  }, [pendingTableScroll, visibleViewMode, year, month]);
 
   const goToToday = () => {
     const today = new Date();
-    if (viewMode === "calendar") sessionStorage.removeItem(TODAY_JUMP_KEY);
+    if (visibleViewMode === "calendar") sessionStorage.removeItem(TODAY_JUMP_KEY);
     else sessionStorage.setItem(TODAY_JUMP_KEY, "1");
     setYear(today.getFullYear());
     setMonth(today.getMonth() + 1);
-    changeView(viewMode === "calendar" ? "calendar" : "table");
+    changeView(visibleViewMode === "calendar" ? "calendar" : "table");
     setTodayJump((value) => value + 1);
   };
 
   useEffect(() => {
-    if (viewMode !== "table" || sessionStorage.getItem(TODAY_JUMP_KEY) !== "1") return undefined;
+    if (visibleViewMode !== "table" || sessionStorage.getItem(TODAY_JUMP_KEY) !== "1") return undefined;
     const today = new Date();
     const viewingToday = Number(year) === today.getFullYear() && Number(month) === today.getMonth() + 1;
     const dataReady = Number(monthData?.year) === today.getFullYear() && Number(monthData?.month) === today.getMonth() + 1;
@@ -365,11 +397,11 @@ export default function MonthsPage({ monthData, summary, monthCards, invoices = 
       sessionStorage.removeItem(TODAY_JUMP_KEY);
     });
     return () => cancelAnimationFrame(frame);
-  }, [todayJump, viewMode, year, month, monthData]);
+  }, [todayJump, visibleViewMode, year, month, monthData]);
 
   useEffect(() => {
     setTodayVisible(false);
-    if (viewMode !== "table" || typeof IntersectionObserver === "undefined") return undefined;
+    if (visibleViewMode !== "table" || typeof IntersectionObserver === "undefined") return undefined;
 
     const today = new Date();
     const viewingToday = Number(year) === today.getFullYear() && Number(month) === today.getMonth() + 1;
@@ -384,7 +416,7 @@ export default function MonthsPage({ monthData, summary, monthCards, invoices = 
     }, { threshold: [0, 0.5, 1] });
     observer.observe(row);
     return () => observer.disconnect();
-  }, [viewMode, year, month, monthData]);
+  }, [visibleViewMode, year, month, monthData]);
 
   useEffect(() => {
     setExpandedYears((previous) => {
@@ -412,14 +444,14 @@ export default function MonthsPage({ monthData, summary, monthCards, invoices = 
   ) : `${tt("monthlyTable.openingBalance", "Saldo inicial")} ${formatMoney(monthData?.opening_balance, language)}`;
 
   return (
-    <section className={`months-control-page ${viewMode === "cards" ? "months-overview" : `card${viewMode === "calendar" ? " months-calendar-page" : ""}`}`}>
-      <div className={`section-head ${viewMode === "cards" ? "months-overview-head" : ""}`}>
+    <section className={`months-control-page ${visibleViewMode === "cards" ? "months-overview" : `card${visibleViewMode === "calendar" ? " months-calendar-page" : ""}`}`}>
+      <div className={`section-head ${visibleViewMode === "cards" ? "months-overview-head" : ""}`}>
         <div data-months-tour="intro">
-          <p className={`eyebrow${viewMode !== "cards" && hasSplitOpening ? " opening-balance-eyebrow" : ""}`}>
-            {viewMode !== "cards" ? tableOpeningEyebrow : (language === "en-US" ? "FINANCIAL TIMELINE" : "LINHA DO TEMPO FINANCEIRA")}
+          <p className={`eyebrow${visibleViewMode !== "cards" && hasSplitOpening ? " opening-balance-eyebrow" : ""}`}>
+            {visibleViewMode !== "cards" ? tableOpeningEyebrow : (language === "en-US" ? "FINANCIAL TIMELINE" : "LINHA DO TEMPO FINANCEIRA")}
           </p>
-          <h2>{viewMode === "calendar" ? (language === "en-US" ? "Monthly calendar" : "Calendário mensal") : viewMode === "table" ? tt("monthlyTable.monthlyTable", "Tabela mensal") : (language === "en-US" ? "Your months at a glance" : "Seus meses em perspectiva")}</h2>
-          {viewMode === "cards" && <p className="months-overview-description">{language === "en-US" ? "Compare cash flow and see how each month changed your balance." : "Compare o fluxo de caixa e veja como cada mês transformou seu saldo."}</p>}
+          <h2>{visibleViewMode === "calendar" ? (language === "en-US" ? "Monthly calendar" : "Calendário mensal") : visibleViewMode === "table" ? tt("monthlyTable.monthlyTable", "Tabela mensal") : (language === "en-US" ? "Your months at a glance" : "Seus meses em perspectiva")}</h2>
+          {visibleViewMode === "cards" && <p className="months-overview-description">{language === "en-US" ? "Compare cash flow and see how each month changed your balance." : "Compare o fluxo de caixa e veja como cada mês transformou seu saldo."}</p>}
         </div>
         <div className="view-actions">
           <button className="icon-btn month-today-header-btn" type="button" onClick={goToToday} aria-label={tt("monthlyTable.goToToday", "Ir para o dia de hoje")} title={tt("monthlyTable.today", "Hoje")}>
@@ -429,19 +461,19 @@ export default function MonthsPage({ monthData, summary, monthCards, invoices = 
             <CircleHelp size={19} />
           </button>
           <div className="view-toggle" data-months-tour="views" aria-label={language === "en-US" ? "Change view" : "Alternar visualização"}>
-            <button type="button" aria-pressed={viewMode === "cards"} className={viewMode === "cards" ? "active" : ""} onClick={() => changeView("cards")}><Grid2X2 size={16} /> Cards</button>
-            <button type="button" aria-pressed={viewMode === "table"} className={viewMode === "table" ? "active" : ""} onClick={() => changeView("table")}><List size={16} /> {language === "en-US" ? "Table" : "Tabela"}</button>
-            <button type="button" aria-pressed={viewMode === "calendar"} className={viewMode === "calendar" ? "active" : ""} onClick={() => changeView("calendar")}><CalendarDays size={16} /> {language === "en-US" ? "Calendar" : "Calendário"}</button>
+            <button type="button" aria-pressed={visibleViewMode === "cards"} className={visibleViewMode === "cards" ? "active" : ""} onClick={() => changeView("cards")}><Grid2X2 size={16} /> Cards</button>
+            <button type="button" aria-pressed={visibleViewMode === "table"} className={visibleViewMode === "table" ? "active" : ""} onClick={() => changeView("table")}><List size={16} /> {language === "en-US" ? "Table" : "Tabela"}</button>
+            {!mobileView && <button className="calendar-view-option" type="button" aria-pressed={visibleViewMode === "calendar"} onClick={() => changeView("calendar")}><CalendarDays size={16} /> {language === "en-US" ? "Calendar" : "Calendário"}</button>}
           </div>
         </div>
       </div>
-      {viewMode === "table" ? (
+      {visibleViewMode === "table" ? (
         <div ref={tableRef} data-months-tour="table">
           {monthData?.days && (
             <MonthlyTable days={monthData.days} summary={summary} invoices={invoices} expenseOptions={expenseOptions} onAdd={openAddForm} onEdit={onEditTransaction} onDelete={removeTransaction} onOpenReceivable={onOpenReceivable} onLoadCategoryDetails={onLoadCategoryDetails} onOverlayChange={onOverlayChange} onMoveTransaction={onMoveTransaction} />
           )}
         </div>
-      ) : viewMode === "calendar" ? (
+      ) : visibleViewMode === "calendar" ? (
         <div data-months-tour="calendar"><MonthCalendar days={monthData?.days || []} year={year} month={month} invoices={invoices} summary={summary} openingBalance={monthData?.opening_balance} onMoveEntry={onMoveCalendarEntry} onAdd={openAddForm} onEdit={onEditTransaction} onOpenReceivable={onOpenReceivable} onLoadCategoryDetails={onLoadCategoryDetails} onOverlayChange={onOverlayChange} todayJump={todayJump} /></div>
       ) : (
         <div className="month-year-list">
@@ -548,7 +580,7 @@ export default function MonthsPage({ monthData, summary, monthCards, invoices = 
         <Plus size={24} />
       </button>
       {projectionSummary && <ProjectionBreakdownModal summary={projectionSummary} onClose={closeCardProjection} />}
-      <MonthsTutorial content={tutorialContent} layoutKey={viewMode} open={tutorialOpen} stepIndex={tutorialStep} onBack={() => setTutorialStep((current) => Math.max(0, current - 1))} onClose={closeTutorial} onNext={advanceTutorial} />
+      <MonthsTutorial content={tutorialContent} layoutKey={visibleViewMode} open={tutorialOpen} stepIndex={tutorialStep} onBack={() => setTutorialStep((current) => Math.max(0, current - 1))} onClose={closeTutorial} onNext={advanceTutorial} />
     </section>
   );
 }

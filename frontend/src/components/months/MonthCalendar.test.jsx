@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "../../i18n/index.ts";
+import { MONTH_CALENDAR_HEATMAP_KEY } from "../../app/constants.js";
 import MonthCalendar from "./MonthCalendar.jsx";
 
 const date = "2026-10-13";
@@ -13,6 +14,7 @@ function show(props = {}) {
 }
 beforeEach(() => {
   localStorage.setItem("kashy365-language", "pt-BR");
+  localStorage.removeItem(MONTH_CALENDAR_HEATMAP_KEY);
   window.matchMedia = vi.fn(() => ({matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn()}));
 });
 
@@ -126,15 +128,20 @@ it("filters the preview without changing the complete day modal or financial tot
   expect(within(screen.getByRole("dialog")).getAllByRole("button", {name: /^Ver detalhes:/})).toHaveLength(7);
 });
 
-it("shows month/week summaries, links the minimum balance day and can disable the heatmap", async () => {
+it("starts with the heatmap disabled, persists it when enabled and links the minimum balance day", async () => {
   const user = userEvent.setup();
-  show({days: [{...day, date: "2026-10-01", balance: -10}, {...day, date: "2026-10-02", balance: -50}], summary: {total_income: 150, total_expenses: 150, projected_closing: 0}, openingBalance: 100});
+  const props = {days: [{...day, date: "2026-10-01", balance: -10}, {...day, date: "2026-10-02", balance: -50}], summary: {total_income: 150, total_expenses: 150, projected_closing: 0}, openingBalance: 100};
+  const view = show(props);
   expect(screen.getByText("Saldo final projetado")).toBeInTheDocument();
   expect(screen.getAllByRole("cell", {name: /Líquido da semana/})).toHaveLength(5);
   const cell = screen.getByRole("cell", {name: "1 de outubro de 2026"});
-  expect(cell.style.getPropertyValue("--calendar-heat")).toBe("15%");
-  await user.click(screen.getByRole("button", {name: "Mapa de gastos", pressed: true}));
   expect(cell.style.getPropertyValue("--calendar-heat")).toBe("0%");
+  await user.click(screen.getByRole("button", {name: "Mapa de gastos", pressed: false}));
+  expect(cell.style.getPropertyValue("--calendar-heat")).toBe("15%");
+  expect(localStorage.getItem(MONTH_CALENDAR_HEATMAP_KEY)).toBe("true");
+  view.unmount();
+  show(props);
+  expect(screen.getByRole("button", {name: "Mapa de gastos", pressed: true})).toBeInTheDocument();
   await user.click(screen.getByRole("button", {name: "Dia de menor saldo: 2 de outubro de 2026"}));
   expect(within(screen.getByRole("dialog")).getByText(/2 de outubro de 2026/)).toBeInTheDocument();
 });
@@ -155,7 +162,7 @@ it("moves an expected entry optimistically and restores its date on a rejected s
   expect(within(target).getByText("Pagamento previsto")).toBeInTheDocument();
   reject(new Error("Network error"));
   await waitFor(() => expect(within(origin).getByText("Pagamento previsto")).toBeInTheDocument());
-  expect(screen.getByRole("alert")).toHaveTextContent("A data original foi restaurada");
+  expect(document.querySelector(".month-calendar-view")).toHaveAttribute("aria-busy", "false");
 });
 
 it("allows invoice dragging and shows its paid status with stronger invoice styling", async () => {
@@ -168,5 +175,20 @@ it("allows invoice dragging and shows its paid status with stronger invoice styl
   fireEvent.dragStart(entry, {dataTransfer: {setData: vi.fn()}});
   fireEvent.drop(screen.getByRole("cell", {name: "14 de outubro de 2026"}));
   expect(onMoveEntry).toHaveBeenCalledWith(expect.objectContaining({item: invoiceTx}), "2026-10-14");
-  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Data atualizada"));
+  await waitFor(() => expect(document.querySelector(".month-calendar-view")).toHaveAttribute("aria-busy", "false"));
+});
+
+it("allows a regular transaction, including a recurring occurrence, to be moved", async () => {
+  const onMoveEntry = vi.fn().mockResolvedValue();
+  const recurringTransaction = {...transactions[0], recurrence_id: 12};
+  show({days: [{...day, transactions: [recurringTransaction], planned_receivables: []}], onMoveEntry});
+  const origin = screen.getByRole("cell", {name: "13 de outubro de 2026"});
+  const target = screen.getByRole("cell", {name: "14 de outubro de 2026"});
+  const entry = within(origin).getByRole("button", {name: /Ver detalhes: Gasto/});
+  expect(entry).toHaveAttribute("draggable", "true");
+  fireEvent.dragStart(entry, {dataTransfer: {setData: vi.fn()}});
+  fireEvent.dragOver(target);
+  fireEvent.drop(target);
+  expect(onMoveEntry).toHaveBeenCalledWith(expect.objectContaining({kind: "transaction", item: recurringTransaction}), "2026-10-14");
+  await waitFor(() => expect(document.querySelector(".month-calendar-view")).toHaveAttribute("aria-busy", "false"));
 });

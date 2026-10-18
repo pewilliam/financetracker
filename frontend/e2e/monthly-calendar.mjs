@@ -54,7 +54,7 @@ try {
   let modal = page.getByRole('dialog', {name: 'Lançamentos do dia', exact: true});
   assert.equal(await modal.getByRole('button', {name: /^Ver detalhes:/}).count(), 19);
   await modal.getByText('Recebível do calendário', {exact: true}).waitFor();
-  const scrolls = await modal.locator('.finance-sheet-scroll').evaluate(node => node.scrollHeight > node.clientHeight);
+  const scrolls = await modal.locator('.month-day-modal-body').evaluate(node => node.scrollHeight > node.clientHeight);
   assert.ok(scrolls, 'All entries must remain accessible in the scrollable modal');
   if (process.env.KASHY_E2E_SCREENSHOT_DIR) {
     await mkdir(process.env.KASHY_E2E_SCREENSHOT_DIR, {recursive: true});
@@ -89,10 +89,10 @@ try {
   await page.evaluate(() => {document.documentElement.dataset.theme = 'light'; document.documentElement.classList.remove('dark');});
   const weekHeights = await page.locator('.month-calendar-week').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height));
   assert.ok(weekHeights.every(height => Math.abs(height - weekHeights[0]) < 1), 'Uniform week heights');
-  assert.equal(await cell.evaluate(node => node.style.getPropertyValue('--calendar-heat')), '15%');
-  await page.getByRole('button', {name: 'Mapa de gastos', pressed: true}).click();
   assert.equal(await cell.evaluate(node => node.style.getPropertyValue('--calendar-heat')), '0%');
   await page.getByRole('button', {name: 'Mapa de gastos', pressed: false}).click();
+  assert.equal(await cell.evaluate(node => node.style.getPropertyValue('--calendar-heat')), '15%');
+  assert.equal(await page.evaluate(() => localStorage.getItem('month-calendar-heatmap')), 'true');
   await page.getByRole('button', {name: 'Ganhos', exact: true}).click();
   await page.getByRole('button', {name: 'Gastos/faturas', exact: true}).click();
   const receiptChip = cell.locator(`[data-entry-key="receivable-${receivable.id}"]`);
@@ -109,7 +109,7 @@ try {
   expectedFailure = `/receivables/${receivable.id}`;
   await page.route(`**/api${expectedFailure}`, route => route.request().method() === 'PUT' ? route.fulfill({status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'Simulated unavailable service'})}) : route.continue());
   await target.locator(`[data-entry-key="receivable-${receivable.id}"]`).dragTo(cell, {sourcePosition: {x: 10, y: 10}, targetPosition: {x: 40, y: 40}});
-  await page.getByRole('alert').filter({hasText: 'A data original foi restaurada'}).waitFor();
+  await page.getByRole('status').filter({hasText: 'Erro ao alterar a data'}).waitFor();
   await target.locator(`[data-entry-key="receivable-${receivable.id}"]`).waitFor();
   assert.equal((await (await context.request.get(`${apiUrl}/receivables`, {headers})).json()).find(item => item.id === receivable.id).due_date, targetDate);
   await page.unroute(`**/api${expectedFailure}`);
@@ -135,36 +135,17 @@ try {
   await page.keyboard.press('Escape');
   await page.getByRole('dialog').waitFor({state: 'hidden'});
   await page.setViewportSize({width: 390, height: 844});
-  await cell.getByRole('button', {name: /^Abrir todos/}).click();
-  modal = page.getByRole('dialog', {name: 'Lançamentos do dia', exact: true});
-  assert.equal(await modal.getByRole('button', {name: /^Ver detalhes:/}).count(), 19);
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The calendar/modal must not overflow the mobile page');
-  await page.waitForTimeout(250);
-  const sheetBox = await modal.boundingBox();
-  assert.ok(Math.abs(sheetBox.y + sheetBox.height - 844) < 2, 'Mobile day panel must attach to the bottom');
-  for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => {document.documentElement.dataset.theme = theme; document.documentElement.classList.toggle('dark', theme === 'dark');}, theme);
-    await page.waitForTimeout(250);
-    const contrast = await auditCalendarContrast(page);
-    assert.deepEqual(contrast.failures, [], `Mobile AA contrast (${theme})`);
-    console.log(`AA mobile ${theme}: text ${contrast.minimumText.toFixed(2)}:1, icons ${contrast.minimumIcon.toFixed(2)}:1 (${contrast.count} checks)`);
-  }
-  const footer = await modal.getByRole('button', {name: 'Adicionar lançamento', exact: true}).boundingBox();
-  assert.ok(footer.y >= 0 && footer.y + footer.height <= 844, 'Modal action must remain visible');
-  if (process.env.KASHY_E2E_SCREENSHOT_DIR) await page.screenshot({path: `${process.env.KASHY_E2E_SCREENSHOT_DIR}/calendar-mobile-modal.png`});
-  await modal.getByRole('button', {name: 'Adicionar lançamento', exact: true}).click();
-  await modal.waitFor({state: 'hidden'});
-  await page.getByRole('button', {name: 'Salvar', exact: true}).waitFor();
-  assert.equal(await page.locator('.transaction-modal .date-native-input').inputValue(), date);
-  await page.locator('.transaction-modal').getByRole('button', {name: 'Cancelar', exact: true}).click();
-  await page.locator('.transaction-modal').waitFor({state: 'hidden'});
-  await page.getByRole('button', {name: 'Calendário', pressed: true}).waitFor();
-  await page.getByRole('button', {name: 'Tabela', exact: true}).click();
+  await page.getByRole('button', {name: 'Tabela', pressed: true}).waitFor();
+  assert.equal(await page.getByRole('button', {name: 'Calendário', exact: true}).count(), 0, 'Calendar must not be available on mobile');
+  assert.equal(await page.locator('.month-calendar-view').count(), 0, 'Calendar must not render on mobile');
+  assert.equal(await page.evaluate(() => localStorage.getItem('months-view-mode')), 'calendar', 'Desktop preference should be preserved');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The monthly table must not overflow the mobile page');
+  if (process.env.KASHY_E2E_SCREENSHOT_DIR) await page.screenshot({path: `${process.env.KASHY_E2E_SCREENSHOT_DIR}/months-mobile-table.png`, fullPage: true});
   await page.locator('.month-list').waitFor();
   await page.getByRole('button', {name: 'Cards', exact: true}).click();
   await page.locator('.month-year-list').waitFor();
   assert.deepEqual(errors, [], 'Calendar must not introduce API or browser errors');
-  console.log('PASS: calendar/table/cards navigation, preference persistence, two-entry limit, filters, heatmap, weekly/monthly summaries, AA contrast in both themes, invoice/receivable drag and rollback, full day modal with 19 entries, scrolling, Escape/focus restoration, entry details, mobile overflow/footer and adding on the selected date.');
+  console.log('PASS: calendar/table/cards navigation, preference persistence, two-entry limit, filters, heatmap, weekly/monthly summaries, AA contrast in both themes, invoice/receivable drag and rollback, full day modal with 19 entries, scrolling, Escape/focus restoration, entry details, and calendar disabled on mobile.');
 } finally {
   await browser.close();
 }

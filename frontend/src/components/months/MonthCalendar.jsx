@@ -3,6 +3,7 @@ import { ArrowDownLeft, ArrowUpRight, Coins, Flame, MoveHorizontal } from "lucid
 import { useI18n } from "../../i18n/index.ts";
 import { formatMoney, formatMonthLabel } from "../../utils/format.js";
 import { todayIsoDate } from "../../app/helpers.js";
+import { MONTH_CALENDAR_HEATMAP_KEY } from "../../app/constants.js";
 import DayEntriesModal from "../../modals/DayEntriesModal.jsx";
 import EntryDetailsModal from "../../modals/EntryDetailsModal.jsx";
 import CalendarEntry from "./CalendarEntry.jsx";
@@ -21,12 +22,13 @@ export default function MonthCalendar({ days = [], year, month, summary, opening
   const [selectedDate, setSelectedDate] = useState(null);
   const [viewingTransaction, setViewingTransaction] = useState(null);
   const [filters, setFilters] = useState({income: true, expense: true, planned: true});
-  const [heatmap, setHeatmap] = useState(true);
+  const [heatmap, setHeatmap] = useState(() => (
+    typeof localStorage !== "undefined" && localStorage.getItem(MONTH_CALENDAR_HEATMAP_KEY) === "true"
+  ));
   const [desktop, setDesktop] = useState(false);
   const [dragging, setDragging] = useState(null);
   const [dropDate, setDropDate] = useState(null);
   const [moving, setMoving] = useState(false);
-  const [moveFeedback, setMoveFeedback] = useState(null);
   const [optimistic, setOptimistic] = useState(null);
   const visibleDays = optimistic?.source === days ? optimistic.moved : days;
   const monthDays = useMemo(() => calendarDays(visibleDays, year, month, openingBalance), [visibleDays, year, month, openingBalance]);
@@ -41,9 +43,10 @@ export default function MonthCalendar({ days = [], year, month, summary, opening
   const dateLabel = date => new Intl.DateTimeFormat(language, {day: "numeric", month: "long", year: "numeric"}).format(new Date(`${date}T12:00:00`));
   const signedMoney = value => moneySign(value) + formatMoney(Math.abs(value), language);
   const valueClass = value => value < 0 ? "expense" : value > 0 ? "income" : "neutral";
+  const canMoveEntry = entry => entry.kind === "receivable" || entry.kind === "transaction";
 
   useEffect(() => {
-    setSelectedDate(null); setViewingTransaction(null); setOptimistic(null); setDragging(null); setDropDate(null); setMoveFeedback(null);
+    setSelectedDate(null); setViewingTransaction(null); setOptimistic(null); setDragging(null); setDropDate(null);
   }, [year, month]);
   useEffect(() => {
     onOverlayChange?.(Boolean(selectedDay || viewingTransaction));
@@ -80,11 +83,18 @@ export default function MonthCalendar({ days = [], year, month, summary, opening
     window.setTimeout(() => { suppressClick.current = false; }, 120);
   };
   const startDrag = (event, entry, date) => {
-    if (!desktop || moving || !onMoveEntry || (entry.kind !== "receivable" && !entry.item.invoice_id)) {event.preventDefault(); return;}
+    if (!desktop || moving || !onMoveEntry || !canMoveEntry(entry)) {event.preventDefault(); return;}
     suppressClick.current = true;
     event.dataTransfer?.setData("text/plain", entry.key);
     if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
-    setDragging({entry, date}); setMoveFeedback(null);
+    setDragging({entry, date});
+  };
+  const toggleHeatmap = () => {
+    setHeatmap((current) => {
+      const next = !current;
+      localStorage.setItem(MONTH_CALENDAR_HEATMAP_KEY, String(next));
+      return next;
+    });
   };
   const dropOnDay = async (event, date) => {
     if (!dragging || moving) return;
@@ -93,13 +103,11 @@ export default function MonthCalendar({ days = [], year, month, summary, opening
     endDrag();
     if (date === from) return;
     setOptimistic({source: days, moved: moveCalendarEntry(visibleDays, entry, from, date)});
-    setMoving(true); setMoveFeedback(null);
+    setMoving(true);
     try {
       await onMoveEntry(entry, date);
-      setMoveFeedback({error: false, text: copy("Data atualizada", "Date updated")});
     } catch {
       setOptimistic(null);
-      setMoveFeedback({error: true, text: copy("Não foi possível mover. A data original foi restaurada.", "Unable to move. The original date was restored.")});
     } finally { setMoving(false); }
   };
 
@@ -116,12 +124,15 @@ export default function MonthCalendar({ days = [], year, month, summary, opening
       <div className="month-calendar-day-head"><button className="month-calendar-day-number" type="button" onClick={() => setSelectedDate(day.date)} aria-label={`${copy("Abrir dia", "Open day")} ${dateLabel(day.date)}`}>{Number(day.date.slice(-2))}</button>
         {day.date === today && <small>{copy("Hoje", "Today")}</small>}</div>
       <div className="month-calendar-entries">{entries.slice(0, PREVIEW_LIMIT).map(entry => <CalendarEntry key={entry.key} entry={entry} onOpen={openEntry}
-        draggable={desktop && !moving && Boolean(onMoveEntry) && (entry.kind === "receivable" || Boolean(entry.item.invoice_id))}
+        draggable={desktop && !moving && Boolean(onMoveEntry) && canMoveEntry(entry)}
         onDragStart={event => startDrag(event, entry, day.date)} onDragEnd={endDrag} />)}</div>
       <div className="month-calendar-more-slot">{entries.length > PREVIEW_LIMIT && <button className="month-calendar-see-all" type="button" onClick={() => setSelectedDate(day.date)} aria-label={`${copy("Abrir todos os lançamentos de", "Open all entries on")} ${dateLabel(day.date)}`}>
         +{entries.length - PREVIEW_LIMIT} {copy("mais", "more")}</button>}</div>
-      <div className="month-calendar-balance"><strong title={copy("Saldo do dia", "Day balance")} className={valueClass(day.balance)}>{formatMoney(day.balance, language)}</strong>
-        {day.variation !== 0 && <small className={valueClass(day.variation)} aria-label={`${copy("Variação do dia", "Day change")}: ${signedMoney(day.variation)}`}>{signedMoney(day.variation)}</small>}</div>
+      <div className="month-calendar-balance">
+        <span>{copy("Saldo final", "Closing balance")}</span>
+        <div><strong title={`${copy("Saldo final do dia", "Day closing balance")}: ${formatMoney(day.balance, language)}`} className={valueClass(day.balance)}>{formatMoney(day.balance, language)}</strong>
+          {day.variation !== 0 && <small className={valueClass(day.variation)} aria-label={`${copy("Variação do dia", "Day change")}: ${signedMoney(day.variation)}`}>{day.variation > 0 ? <ArrowUpRight size={12} aria-hidden="true" /> : <ArrowDownLeft size={12} aria-hidden="true" />}{signedMoney(day.variation)}</small>}</div>
+      </div>
     </div>;
   };
 
@@ -137,9 +148,8 @@ export default function MonthCalendar({ days = [], year, month, summary, opening
         {[["income", ArrowUpRight, copy("Ganhos", "Income")], ["expense", ArrowDownLeft, copy("Gastos/faturas", "Expenses/invoices")], ["planned", Coins, copy("Previstos", "Expected")]].map(([kind, Icon, label]) =>
           <button type="button" key={kind} className={kind} aria-pressed={filters[kind]} onClick={() => setFilters(current => ({...current, [kind]: !current[kind]}))}><Icon size={14} />{label}</button>)}
       </div>
-      <button className="month-calendar-heat-toggle" type="button" aria-pressed={heatmap} onClick={() => setHeatmap(value => !value)}><Flame size={15} />{copy("Mapa de gastos", "Expense heatmap")}</button>
+      <button className="month-calendar-heat-toggle" type="button" aria-pressed={heatmap} onClick={toggleHeatmap}><Flame size={15} />{copy("Mapa de gastos", "Expense heatmap")}</button>
     </div>
-    <div className="month-calendar-move-feedback" role={moveFeedback?.error ? "alert" : "status"} aria-live="polite">{moving ? copy("Salvando nova data…", "Saving new date…") : moveFeedback?.text}</div>
     <p id={hintId} className="month-calendar-scroll-hint"><MoveHorizontal size={15} />{copy("Deslize para ver toda a semana.", "Swipe to see the whole week.")}</p>
     <div ref={calendarRef} className="month-calendar-scroll" role="region" aria-label={copy("Calendário mensal", "Monthly calendar")} aria-describedby={hintId} tabIndex={0}>
       <div className="month-calendar-grid" role="table" aria-label={formatMonthLabel(year, month, language)} aria-colcount={8} aria-rowcount={weekCount + 1}>

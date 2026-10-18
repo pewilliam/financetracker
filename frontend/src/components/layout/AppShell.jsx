@@ -1124,14 +1124,14 @@ export default function AppShell() {
     }
   };
 
-  const moveMonthTransaction = async (transaction, date) => {
+  const moveMonthTransaction = async (transaction, date, { allowRecurring = false, rethrow = false } = {}) => {
     const nextDate = String(date || "").slice(0, 10);
     const currentDate = String(transaction?.date || "").slice(0, 10);
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(nextDate)
       || nextDate === currentDate
       || isInvoiceTransaction(transaction)
-      || transaction?.recurrence_id
+      || (!allowRecurring && transaction?.recurrence_id)
     ) return;
     const undoLabel = language === "en-US" ? "Undo" : "Desfazer";
     const successMessage = language === "en-US" ? "Date updated" : "Data atualizada";
@@ -1169,20 +1169,33 @@ export default function AppShell() {
           }
         },
       });
-    } catch {
+    } catch (error) {
       setMonthData((current) => moveTransactionInMonth(current, optimisticTransaction, currentDate));
       toast.error(language === "en-US" ? "Could not change the date" : "Erro ao alterar a data");
+      if (rethrow) throw error;
     }
   };
 
   const moveCalendarEntryDate = async (entry, date) => {
-    if (entry.kind === "receivable") {
-      await updateReceivable(entry.item.id, { due_date: date });
-      await Promise.all([syncReceivableCollections(), syncMonthCollections()]);
-    } else if (entry.item.invoice_id) {
-      const updated = await updateInvoice(entry.item.invoice_id, { planned_payment_date: date });
-      upsertInvoice(updated);
-      await syncInvoiceAndMonthCollections();
+    if (entry.kind === "transaction" && !entry.item.invoice_id) {
+      return moveMonthTransaction(entry.item, date, { allowRecurring: true, rethrow: true });
+    }
+
+    try {
+      if (entry.kind === "receivable") {
+        await updateReceivable(entry.item.id, { due_date: date });
+        await Promise.all([syncReceivableCollections(), syncMonthCollections()]);
+      } else if (entry.item.invoice_id) {
+        const updated = await updateInvoice(entry.item.invoice_id, { planned_payment_date: date });
+        upsertInvoice(updated);
+        await syncInvoiceAndMonthCollections();
+      } else {
+        return;
+      }
+      toast.success(language === "en-US" ? "Date updated" : "Data atualizada");
+    } catch (error) {
+      toast.error(language === "en-US" ? "Could not change the date" : "Erro ao alterar a data");
+      throw error;
     }
   };
 
