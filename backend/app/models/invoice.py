@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, Numeric, UniqueConstraint, func
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, Numeric, UniqueConstraint, event, func
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -6,13 +6,14 @@ from app.database import Base
 class Invoice(Base):
     __tablename__ = "invoices"
     __table_args__ = (
-        UniqueConstraint("credit_card_id", "due_date", name="uq_invoices_card_due"),
+        UniqueConstraint("credit_card_id", "cycle_due_date", name="uq_invoices_card_cycle_due"),
     )
 
     id = Column(Integer, primary_key=True)
     credit_card_id = Column(Integer, ForeignKey("credit_cards.id"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     due_date = Column(Date, nullable=False, index=True)
+    cycle_due_date = Column(Date, nullable=False, index=True)
     planned_payment_date = Column(Date, nullable=True)
     total_amount = Column(Numeric(10, 2), nullable=False, default=0)
     paid = Column(Boolean, nullable=False, default=False)
@@ -40,7 +41,7 @@ class Invoice(Base):
         if self.planned_payment_date:
             return self.planned_payment_date
         from app.services.invoices import card_payment_date
-        return card_payment_date(self.due_date, self.card)
+        return card_payment_date(self.cycle_due_date or self.due_date, self.card)
 
     @property
     def name(self) -> str:
@@ -49,3 +50,10 @@ class Invoice(Base):
     @property
     def color(self) -> str:
         return self.card.color if self.card else "#3B82F6"
+
+
+@event.listens_for(Invoice, "before_insert")
+def _default_invoice_cycle_due_date(_mapper, _connection, invoice: Invoice) -> None:
+    """Keep direct/legacy invoice creation compatible while storing a stable cycle key."""
+    if invoice.cycle_due_date is None:
+        invoice.cycle_due_date = invoice.due_date

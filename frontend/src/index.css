@@ -5962,12 +5962,68 @@ button.month-balance-metric {
   .invoice-entry-delete-context > span { width: 36px; height: 36px; }
   .invoice-entry-delete-context > strong { grid-column: 2; }
 }
-.invoice-due-date-modal { width: min(460px, calc(100vw - 32px)); }
+.invoice-due-date-modal { width: min(680px, calc(100vw - 32px)); }
 .transaction-modal-body.invoice-due-date-body {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
+.invoice-due-date-field { display: grid; gap: 7px; }
+.invoice-due-date-field > span {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 800;
+}
+.invoice-due-date-label {
+  display: flex !important;
+  justify-content: flex-start;
+  gap: 5px !important;
+  position: relative;
+  width: 100%;
+}
+.invoice-date-help { position: static; flex: 0 0 auto; }
+.invoice-date-help > button {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--muted);
+  background: transparent;
+  cursor: help;
+}
+.invoice-date-help > button:hover,
+.invoice-date-help > button:focus-visible {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  outline: 0;
+}
+.invoice-date-help [role="tooltip"] {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  width: min(285px, 100%);
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--text);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-3px);
+  pointer-events: none;
+  transition: opacity .15s ease, transform .15s ease, visibility .15s ease;
+}
+.invoice-date-help:hover [role="tooltip"],
+.invoice-date-help:focus-within [role="tooltip"] { opacity: 1; visibility: visible; transform: translateY(0); }
 .invoice-due-date-body > .invoice-due-date-preview {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -6012,6 +6068,9 @@ button.month-balance-metric {
   color: var(--expense);
 }
 .invoice-due-date-preview.overdue em { background: color-mix(in srgb, var(--expense) 14%, transparent); }
+@media (max-width: 767px) {
+  .transaction-modal-body.invoice-due-date-body { grid-template-columns: minmax(0, 1fr); }
+}
 .invoice-delete-modal { width: min(460px, calc(100% - 32px)); }
 .invoice-delete-modal .transaction-entry-heading p { color: var(--expense); }
 .invoice-delete-body { display: grid; gap: 13px; padding: 18px 20px; }

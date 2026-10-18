@@ -213,7 +213,11 @@ def update_invoice(
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
 
-    invoice.planned_payment_date = payload.planned_payment_date
+    changes = payload.model_dump(exclude_unset=True)
+    if changes.get("due_date") is not None:
+        invoice.due_date = changes["due_date"]
+    if "planned_payment_date" in changes:
+        invoice.planned_payment_date = changes["planned_payment_date"]
     recalculate_invoice_total(db, invoice)
     db.commit()
     db.refresh(invoice)

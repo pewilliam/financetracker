@@ -107,10 +107,15 @@ def card_payment_date(due_date: date, card: CreditCard | None) -> date:
     )
 
 
+def invoice_cycle_due_date(invoice: Invoice) -> date:
+    """Stable card-cycle date, independent from a one-off due-date adjustment."""
+    return getattr(invoice, "cycle_due_date", None) or invoice.due_date
+
+
 def _invoice_payment_date(invoice: Invoice) -> date:
     if invoice.planned_payment_date:
         return invoice.planned_payment_date
-    return card_payment_date(invoice.due_date, invoice.card)
+    return card_payment_date(invoice_cycle_due_date(invoice), invoice.card)
 
 
 def refresh_open_payment_dates(db: Session, user_id: int) -> bool:
@@ -189,8 +194,8 @@ def sync_open_invoices_to_card(
     )
     if calendar_changed and invoices:
         occupied = {
-            row.due_date
-            for row in db.query(Invoice.due_date)
+            row.cycle_due_date
+            for row in db.query(Invoice.cycle_due_date)
             .filter(Invoice.credit_card_id == card.id, Invoice.paid.is_(True))
             .all()
         }
@@ -198,7 +203,7 @@ def sync_open_invoices_to_card(
             (
                 invoice,
                 same_cycle_due_date(
-                    invoice.due_date,
+                    invoice_cycle_due_date(invoice),
                     previous_due_day,
                     previous_closing_day,
                     card.due_day,
@@ -209,13 +214,19 @@ def sync_open_invoices_to_card(
         ]
         proposed = [target for _invoice, target in targets]
         if len(proposed) == len(set(proposed)) and not occupied.intersection(proposed):
-            changing = [(invoice, target) for invoice, target in targets if invoice.due_date != target]
-            for invoice, _target in changing:
-                invoice.due_date = date(1000, 1, 1) + timedelta(days=invoice.id)
+            changing = [
+                (invoice, target, invoice.due_date == invoice_cycle_due_date(invoice))
+                for invoice, target in targets
+                if invoice_cycle_due_date(invoice) != target
+            ]
+            for invoice, _target, _follows_card in changing:
+                invoice.cycle_due_date = date(1000, 1, 1) + timedelta(days=invoice.id)
             if changing:
                 db.flush()
-            for invoice, target in changing:
-                invoice.due_date = target
+            for invoice, target, follows_card in changing:
+                invoice.cycle_due_date = target
+                if follows_card:
+                    invoice.due_date = target
             if changing:
                 db.flush()
 
@@ -269,6 +280,7 @@ def create_invoice_with_transaction(db: Session, user_id: int, card: CreditCard,
         user_id=user_id,
         credit_card_id=card.id,
         due_date=due_date,
+        cycle_due_date=due_date,
         total_amount=Decimal("0.00"),
         paid=False,
     )

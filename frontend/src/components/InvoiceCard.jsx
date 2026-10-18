@@ -93,7 +93,7 @@ export default function InvoiceCard({ invoice, allowOverdueInvoiceEdits = false,
             type="button"
             onClick={() => onEditDueDate?.(invoice)}
             aria-haspopup="dialog"
-            aria-label={`${language === "en-US" ? "Edit forecast payment" : "Editar pagamento previsto"}: ${formatDateShort(paymentDate)}`}
+            aria-label={`${language === "en-US" ? "Edit invoice dates" : "Editar datas da fatura"}: ${formatDateShort(dueDate)}`}
             title={formatDateShort(paymentDate)}
           >
             <CalendarDays size={14} />

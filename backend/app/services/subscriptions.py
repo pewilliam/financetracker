@@ -11,7 +11,7 @@ from app.models import CardSubscription, CardSubscriptionSkip, CreditCard, Insta
 from app.schemas.invoices import InvoiceOut, ProjectedSubscriptionItemOut
 from app.services.categories import category_ids_from_payload, get_user_categories, set_item_categories
 from app.services.credit_cards import add_months, date_on_day, get_or_create_invoice, invoice_period, shift_month
-from app.services.invoices import card_payment_date, invoice_accepts_new_charges, recalculate_invoice_total
+from app.services.invoices import card_payment_date, invoice_accepts_new_charges, invoice_cycle_due_date, recalculate_invoice_total
 
 _ZERO = Decimal("0.00")
 _MAX_CHARGE_STEPS = 240
@@ -266,7 +266,7 @@ def materialize_due_subscriptions(db: Session, user, today: date | None = None) 
                 .filter(
                     Invoice.user_id == user.id,
                     Invoice.credit_card_id == card.id,
-                    Invoice.due_date == invoice_period(card.closing_day, card.due_day, charge_date)[1],
+                    Invoice.cycle_due_date == invoice_period(card.closing_day, card.due_day, charge_date)[1],
                 )
                 .first()
             )
@@ -413,7 +413,7 @@ def ensure_commitment_invoices(db: Session, user, today: date | None = None) -> 
     blocked = _blocked_charges(db, user.id, [subscription.id for subscription in finite])
     card_ids = {subscription.credit_card_id for subscription in finite}
     existing = {
-        (invoice.credit_card_id, invoice.due_date): invoice
+        (invoice.credit_card_id, invoice_cycle_due_date(invoice)): invoice
         for invoice in db.query(Invoice)
         .filter(Invoice.user_id == user.id, Invoice.credit_card_id.in_(card_ids))
         .all()
@@ -508,7 +508,7 @@ def _drop_unneeded_shells(
             .filter(
                 Invoice.user_id == user.id,
                 Invoice.credit_card_id == card.id,
-                Invoice.due_date == due,
+                Invoice.cycle_due_date == due,
             )
             .first()
         )
@@ -619,7 +619,7 @@ def release_unused_commitment_invoices(db: Session, user, subscription: CardSubs
             .filter(
                 Invoice.user_id == user.id,
                 Invoice.credit_card_id == card.id,
-                Invoice.due_date == due,
+                Invoice.cycle_due_date == due,
             )
             .first()
         )
@@ -704,7 +704,7 @@ def apply_subscription_projections(
 
     for card_id, card in cards.items():
         card_subscriptions = [subscription for subscription in subscriptions if subscription.credit_card_id == card_id]
-        real_by_due = {invoice.due_date: invoice for invoice in by_card.get(card_id, [])}
+        real_by_due = {invoice_cycle_due_date(invoice): invoice for invoice in by_card.get(card_id, [])}
         _, current_due = invoice_period(card.closing_day, card.due_day, today)
         next_due = next_cycle_due(card.due_day, current_due)
         slots: dict[date, dict] = {}

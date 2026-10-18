@@ -73,7 +73,8 @@ class InvoicePaidUpdate(APIModel):
 
 
 class InvoiceUpdate(APIModel):
-    planned_payment_date: date
+    due_date: Optional[date] = None
+    planned_payment_date: Optional[date] = None
 
 
 class InvoiceOut(APIModel):

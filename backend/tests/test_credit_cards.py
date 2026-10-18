@@ -318,6 +318,41 @@ class CreditCardFlowTests(unittest.TestCase):
         self.assertEqual(kept.due_date, date(2026, 11, 10))
         self.assertEqual(kept.linked_transaction.date, date(2026, 12, 18))
 
+    def test_invoice_due_date_can_change_without_changing_its_card_cycle(self):
+        invoice = create_invoice_with_transaction(self.db, self.user.id, self.card, date(2026, 11, 5))
+        self.db.commit()
+
+        updated = update_invoice(
+            invoice.id,
+            InvoiceUpdate(due_date=date(2026, 11, 8)),
+            self.db,
+            self.user,
+        )
+
+        self.assertEqual(updated.due_date, date(2026, 11, 8))
+        self.assertEqual(updated.cycle_due_date, date(2026, 11, 5))
+        self.assertEqual(updated.linked_transaction.date, date(2026, 11, 5))
+        same_cycle = get_or_create_invoice(
+            self.db,
+            self.user.id,
+            self.card,
+            date(2026, 10, 20),
+            allow_overdue=True,
+        )
+        self.assertEqual(same_cycle.id, invoice.id)
+
+    def test_card_calendar_change_preserves_a_custom_invoice_due_date(self):
+        invoice = create_invoice_with_transaction(self.db, self.user.id, self.card, date(2026, 11, 5))
+        invoice.due_date = date(2026, 11, 8)
+        self.db.commit()
+
+        update_card(self.card.id, CardUpdate(due_day=10), self.db, self.user)
+        self.db.expire_all()
+
+        current = self.db.get(Invoice, invoice.id)
+        self.assertEqual(current.due_date, date(2026, 11, 8))
+        self.assertEqual(current.cycle_due_date, date(2026, 11, 10))
+
     def test_due_before_closing_is_the_following_month(self):
         self.card.closing_day = 28
         self.card.due_day = 30

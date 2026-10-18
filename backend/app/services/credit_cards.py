@@ -79,7 +79,7 @@ def _invoice_for_cycle(db: Session, user_id: int, card_id: int, due_date: date) 
         .filter(
             Invoice.user_id == user_id,
             Invoice.credit_card_id == card_id,
-            Invoice.due_date == due_date,
+            Invoice.cycle_due_date == due_date,
         )
         .first()
     )

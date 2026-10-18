@@ -24,6 +24,7 @@ from app.services.categories import category_ids_from_payload, get_user_categori
 from app.services.credit_cards import available_credit, committed_by_card, get_or_create_invoice, invoice_period
 from app.services.invoices import (
     apply_payment_forecast,
+    invoice_cycle_due_date,
     invoice_transaction_description,
     normalize_invoice_color,
     recalculate_invoice_total,
@@ -105,11 +106,11 @@ def _current_invoices(db: Session, user_id: int, cards: list[CreditCard]) -> dic
         .filter(
             Invoice.user_id == user_id,
             Invoice.credit_card_id.in_(due_by_card),
-            Invoice.due_date.in_(set(due_by_card.values())),
+            Invoice.cycle_due_date.in_(set(due_by_card.values())),
         )
         .all()
     )
-    found = {(row.credit_card_id, row.due_date): row for row in rows}
+    found = {(row.credit_card_id, invoice_cycle_due_date(row)): row for row in rows}
     return {
         card_id: found[(card_id, due_date)]
         for card_id, due_date in due_by_card.items()
@@ -388,7 +389,7 @@ def get_current_card_invoice(
         .filter(
             Invoice.user_id == current_user.id,
             Invoice.credit_card_id == card.id,
-            Invoice.due_date == due_date,
+            Invoice.cycle_due_date == due_date,
         )
         .first()
     )
@@ -464,7 +465,7 @@ def create_card_purchase(
             credit_card_id=card.id,
             materialize=False,
         )
-        chosen = next((invoice for invoice in presented if invoice.due_date == due_date), None)
+        chosen = next((invoice for invoice in presented if invoice_cycle_due_date(invoice) == due_date), None)
         if chosen is not None:
             return chosen
         if presented:

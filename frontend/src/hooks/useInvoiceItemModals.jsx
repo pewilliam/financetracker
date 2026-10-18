@@ -202,8 +202,8 @@ export function useInvoiceItemModals({
       {dueDateInvoice && (
         <InvoiceDueDateModal
           invoice={dueDateInvoice}
-          onSave={async (dueDate) => {
-            await updateDueDate(dueDateInvoice.id, dueDate);
+          onSave={async (payload) => {
+            await updateDueDate(dueDateInvoice.id, payload);
             setDueDateInvoiceId(null);
           }}
           onClose={() => setDueDateInvoiceId(null)}

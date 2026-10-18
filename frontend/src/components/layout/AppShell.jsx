@@ -1076,11 +1076,11 @@ export default function AppShell() {
     }
   };
 
-  const saveInvoiceDueDate = async (invoiceId, dueDate) => {
+  const saveInvoiceDueDate = async (invoiceId, payload) => {
     try {
-      const updated = await updateInvoice(invoiceId, { planned_payment_date: dueDate });
+      const updated = await updateInvoice(invoiceId, payload);
       upsertInvoice(updated);
-      toast.success("Previsão de pagamento atualizada");
+      toast.success("Datas da fatura atualizadas");
       await syncMonthCollections();
     } catch (error) {
       toast.error("Erro ao atualizar data da fatura");
