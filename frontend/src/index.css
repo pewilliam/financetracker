@@ -9509,7 +9509,7 @@ button.installment-badge:focus-visible { filter: brightness(.94); outline: 0; }
 
   .content,
   .app-layout.sidebar-open .content,
-  .app-layout.sidebar-closed .content { padding-left: 0; }
+  .app-layout.sidebar-closed .content { padding-left: 0; transition: none; }
   .content-inner { padding: calc(80px + env(safe-area-inset-top, 0px)) 16px 96px; }
   .scroll-to-top,
   .scroll-to-top-above-fab {

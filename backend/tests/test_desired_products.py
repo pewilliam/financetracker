@@ -9,7 +9,6 @@ from unittest.mock import patch
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 import httpx
-from freezegun import freeze_time
 from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -81,28 +80,30 @@ class DesiredProductAPITests(unittest.TestCase):
         data = {"store": "Amazon", "price": "3499.00", "recorded_at": "2026-10-06", **values}
         return self.request("POST", f"/{product['id']}/offers", data, expected=201)
 
-    @freeze_time("2026-10-07 12:00:00", real_asyncio=True)
     def test_complete_create_compare_history_purchase_and_delete_flow(self):
+        today = date.today()
+        original_offer_date = (today - timedelta(days=1)).isoformat()
+        updated_offer_date = today.isoformat()
         product = self.product(image_data=IMAGE, category="Tecnologia", priority="high", target_price="3200.00", planned_purchase_date="2026-11-01")
         self.assertEqual(product["image_data"], IMAGE)
         self.assertEqual(product["offer_count"], 0)
-        product = self.offer(product, shipping="20.00")
-        product = self.offer(product, store="Mercado Livre", price="3299.00", payment_method="credit", installment_count=10)
+        product = self.offer(product, shipping="20.00", recorded_at=original_offer_date)
+        product = self.offer(product, store="Mercado Livre", price="3299.00", payment_method="credit", installment_count=10, recorded_at=original_offer_date)
         best = product["offers"][1]
         self.assertEqual(best["installment_amount"], "329.90")
         self.assertEqual(product["best_price"], "3299.00")
         self.assertEqual(product["highest_price"], "3519.00")
         self.assertEqual(product["savings"], "220.00")
         self.assertEqual(product["best_offer_id"], best["id"])
-        updated = {"store": "Mercado Livre", "price": "3199.00", "shipping": "0.00", "payment_method": "pix", "recorded_at": "2026-10-07"}
+        updated = {"store": "Mercado Livre", "price": "3199.00", "shipping": "0.00", "payment_method": "pix", "recorded_at": updated_offer_date}
         product = self.request("PUT", f"/{product['id']}/offers/{best['id']}", updated)
         history = product["offers"][1]["price_history"]
         self.assertEqual([row["price"] for row in history], ["3299.00", "3199.00"])
-        self.assertEqual(history[0]["recorded_at"], "2026-10-06")
-        self.assertEqual(history[1]["recorded_at"], "2026-10-07")
+        self.assertEqual(history[0]["recorded_at"], original_offer_date)
+        self.assertEqual(history[1]["recorded_at"], updated_offer_date)
         product = self.request("PUT", f"/{product['id']}/offers/{best['id']}", {**updated, "notes": "Só observação"})
         self.assertEqual(len(product["offers"][1]["price_history"]), 2)
-        product = self.request("POST", f"/{product['id']}/purchase", {"chosen_offer_id": best["id"], "paid_price": "3100.00", "purchase_date": "2026-10-07", "payment_method": "pix"})
+        product = self.request("POST", f"/{product['id']}/purchase", {"chosen_offer_id": best["id"], "paid_price": "3100.00", "purchase_date": updated_offer_date, "payment_method": "pix"})
         self.assertEqual(product["status"], "bought")
         self.assertEqual(product["paid_price"], "3100.00")
         self.assertEqual(product["purchase_offer_snapshot"]["price"], "3199.00")
@@ -248,16 +249,16 @@ class DesiredProductAPITests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
         self.assertEqual(self.client.get(PREFIX, headers={"Authorization": "Bearer invalid"}).status_code, 401)
 
-    @freeze_time("2026-10-07 12:00:00", real_asyncio=True)
     def test_money_validation_and_installment_rounding_preserve_comparison(self):
+        recorded_at = date.today().isoformat()
         product = self.product()
-        product = self.offer(product, price="100.00", payment_method="credit", installment_count=3)
+        product = self.offer(product, price="100.00", payment_method="credit", installment_count=3, recorded_at=recorded_at)
         self.assertEqual(product["best_price"], "100.00")
         self.assertEqual(product["offers"][0]["installment_amount"], "33.33")
-        product = self.offer(product, price="100.00", shipping="0.10", payment_method="credit", installment_count=3, installment_amount="40.00")
+        product = self.offer(product, price="100.00", shipping="0.10", payment_method="credit", installment_count=3, installment_amount="40.00", recorded_at=recorded_at)
         self.assertEqual(product["offers"][1]["total_cost"], "100.10")
         self.assertEqual(product["offers"][1]["installment_amount"], "40.00")
-        product = self.offer(product, price="693.00", shipping="17.00", payment_method="credit", installment_count=9)
+        product = self.offer(product, price="693.00", shipping="17.00", payment_method="credit", installment_count=9, recorded_at=recorded_at)
         self.assertEqual(product["offers"][2]["total_cost"], "710.00")
         self.assertEqual(product["offers"][2]["installment_amount"], "78.89")
         for changes in [{"price": "0"}, {"price": "1.001"}, {"price": "NaN"}, {"price": "100000000.00"}, {"shipping": "-1"}, {"price": "99999999.99", "shipping": "0.01"}, {"payment_method": "credit"}, {"installment_count": 2}, {"url": "javascript:alert(1)"}, {"url": "https://user:pass@host.com"}]:

@@ -45,7 +45,7 @@ try {
   }
   await page.setViewportSize({width: 1440, height: 1000});
   await page.goto(webUrl + '/configuracoes');
-  assert.equal(await page.locator('.sidebar').isVisible(), true);
+  await page.locator('.sidebar').waitFor({state: 'visible'});
   assert.equal(await page.locator('.bottom-navigation').isVisible(), false);
   await page.evaluate(() => localStorage.setItem('kashy365-navigation-mode', 'dock'));
   await page.reload();
