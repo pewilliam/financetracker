@@ -30,7 +30,7 @@ import { useAuth } from "../../hooks/useAuth.jsx";
 import { useInvoiceItemModals } from "../../hooks/useInvoiceItemModals.jsx";
 import { BRAND_MARK_SRC } from "../../app/constants.js";
 import { defaultInstallmentForm, defaultReceivableForm, isInvoiceTransaction, mergeCreatedTransaction, moveTransactionInMonth, normalizeTransactionPayload, patchMonthCardsForTransaction, patchSummaryForTransaction, shiftMonth, todayIsoDate } from "../../app/helpers.js";
-import { addInvoiceItem, cancelCardSubscription, createCardPurchase, createCategory, createInstallment, createReceivable, createReceivablePayment, createReceivablePerson, createRecurrence, createTransaction, createTransactionBatch, deleteCategory, deleteInstallment, deleteInstallmentItem, deleteInvoice, deleteInvoiceItem, deleteReceivable, deleteReceivablePayment, deleteTransaction, getCategoryBreakdown, getCurrentCardInvoice, getInstallment, getInvoice, getMonth, getMonthlyBudgetPlan, getMonthSummarySeries, getMonthsSummary, getReceivableSummary, listCards, listCategories, listInvoices, listLinkedReceivableTransactions, listReceivableExpenseOptions, listReceivablePeople, listReceivables, listWallets, markReceivablePaid, setInvoicePaid, updateBudgetReserveRule, updateCardSubscription, updateCategory, updateInstallmentCategory, updateInstallmentItem, updateInstallmentPurchase, updateInvoice, updateInvoiceItem, updateMonthlyBudgetPlan, updateReceivable, updateReceivablePerson, updateRecurrence, updateTransaction } from "../../api/api.js";
+import { addInvoiceItem, cancelCardSubscription, createCardPurchase, createCategory, createInstallment, createReceivable, createReceivablePayment, createReceivablePerson, createRecurrence, createTransaction, createTransactionBatch, deleteCategory, deleteInstallment, deleteInstallmentItem, deleteInvoice, deleteInvoiceItem, deleteReceivable, deleteReceivablePayment, deleteTransaction, getCategoryBreakdown, getCurrentCardInvoice, getInstallment, getInvoice, getMonth, getMonthlyBudgetPlan, getMonthSummarySeries, getMonthsSummary, getReceivableSummary, listCards, listCategories, listInvoices, listLinkedReceivableTransactions, listReceivableExpenseOptions, listReceivablePeople, listReceivables, listWallets, setInvoicePaid, updateBudgetReserveRule, updateCardSubscription, updateCategory, updateInstallmentCategory, updateInstallmentItem, updateInstallmentPurchase, updateInvoice, updateInvoiceItem, updateMonthlyBudgetPlan, updateReceivable, updateReceivablePerson, updateRecurrence, updateTransaction } from "../../api/api.js";
 import { formatMoney, formatMonthLabel, parseTypedMoneyInput } from "../../utils/format.js";
 
 const Dashboard = lazy(() => import("../Dashboard.jsx"));
@@ -858,7 +858,9 @@ export default function AppShell() {
     } catch (error) {
       const details = String(error?.message || "");
       toast.error(
-        details.includes("exceeds expense amount")
+        details.includes("Cancel the linked receivable payment")
+          ? "Para alterar o valor ou a data, cancele o pagamento nos detalhes do recebível e registre novamente."
+          : details.includes("exceeds expense amount")
           ? "O valor excede a parte disponível do gasto selecionado."
           : details.includes("422")
             ? "Dados inválidos ao salvar. Revise data e valor."
@@ -873,8 +875,8 @@ export default function AppShell() {
       toast.success("Item removido");
       setTransactionToDelete(null);
       await syncMonthCollections();
-    } catch {
-      toast.error("Erro ao remover item");
+    } catch (error) {
+      toast.error(String(error?.message || "").includes("Cancel the linked receivable payment") ? "Cancele o pagamento nos detalhes do recebível para remover este lançamento." : "Erro ao remover item");
     }
   };
 
@@ -1387,17 +1389,15 @@ export default function AppShell() {
 
   const saveReceivablePayment = async (payload) => {
     try {
-      if (payload.mode === "paid") {
-        await markReceivablePaid(payload.receivable.id, { paid_at: payload.paid_at, category_ids: (payload.category_ids || []).map(Number) });
-      } else {
-        await createReceivablePayment(payload.receivable.id, {
-          amount: parseTypedMoneyInput(payload.amount, language),
-          paid_at: payload.paid_at,
-          category_ids: (payload.category_ids || []).map(Number)
-        });
-      }
+      const amount = parseTypedMoneyInput(payload.amount, language);
+      await createReceivablePayment(payload.receivable.id, {
+        amount,
+        settle_with_discount: !!payload.settle_with_discount && amount < Number(payload.receivable.remaining_amount),
+        paid_at: payload.paid_at,
+        category_ids: (payload.category_ids || []).map(Number)
+      });
       setReceivablePayment(null);
-      toast.success(payload.mode === "paid" ? "Conta marcada como paga" : "Pagamento parcial registrado");
+      toast.success(payload.settle_with_discount || amount === Number(payload.receivable.remaining_amount) ? "Conta marcada como paga" : "Pagamento parcial registrado");
       await Promise.all([syncReceivableCollections(), syncMonthCollections()]);
     } catch {
       toast.error("Erro ao registrar pagamento");

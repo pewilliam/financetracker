@@ -56,6 +56,7 @@ export function buildReceivableGroups(items) {
       status: groupStatus(sorted),
       total_amount: totalAmount,
       received_amount: receivedAmount,
+      discount_amount: sorted.reduce((sum, item) => sum + Number(item.discount_amount || 0), 0),
       remaining_amount: sorted.reduce((sum, item) => sum + Number(item.remaining_amount || 0), 0),
       linked_expense_amount: sorted.reduce((sum, item) => sum + Number(item.linked_expense_amount || 0), 0),
       linked_expense_excess_amount: sorted.reduce((sum, item) => sum + Number(item.linked_expense_excess_amount || 0), 0),
@@ -105,7 +106,7 @@ export function buildReceivablePeople(people, receivables) {
       total_overdue: overdueGroups.reduce((sum, group) => sum + Number(group.remaining_amount || 0), 0),
       total_amount: totalAmount,
       received_amount: openGroups.reduce((sum, group) => sum + Number(group.received_amount || 0), 0),
-      total_paid: paidGroups.reduce((sum, group) => sum + Number(group.total_amount || 0), 0),
+      total_paid: paidGroups.reduce((sum, group) => sum + Number(group.received_amount || 0), 0),
       next_due: openGroups.reduce((next, group) => (!next || group.due_date < next ? group.due_date : next), null),
       last_paid_due: paidGroups.reduce((latest, group) => (!latest || group.due_date > latest ? group.due_date : latest), null)
     };

@@ -44,7 +44,7 @@ def _add_months(source: date, amount: int) -> date:
 def _status_for(receivable: Receivable) -> str:
     total = _money(receivable.total_amount)
     received = _money(receivable.received_amount)
-    if received >= total:
+    if received + _money(receivable.discount_amount) >= total:
         return "paid"
     if received > 0:
         return "partial"
@@ -89,6 +89,7 @@ def _light_receivable_groups(db: Session, user_id: int, today: date):
             Receivable.source_invoice_item_id,
             Receivable.source_transaction_id,
             Receivable.received_amount,
+            Receivable.discount_amount,
             Receivable.total_amount,
             Receivable.due_date,
         )
@@ -120,7 +121,7 @@ def _light_receivable_groups(db: Session, user_id: int, today: date):
             key = ("receivable", row.id)
         received = _money(row.received_amount)
         total = _money(row.total_amount)
-        if received >= total:
+        if received + _money(row.discount_amount) >= total:
             status = "paid"
         elif received > 0:
             status = "partial"
@@ -550,7 +551,7 @@ def _sync_series_rows(
     created: list[Receivable] = []
 
     def ensure_amount_ok(target: Receivable, amount: Decimal) -> None:
-        if _money(target.received_amount) > amount:
+        if _money(target.received_amount) + _money(target.discount_amount) > amount:
             raise HTTPException(
                 status_code=400,
                 detail="Installment amount cannot be lower than amount already received",
@@ -724,6 +725,7 @@ def _register_payment(
     amount: Decimal,
     paid_at: date,
     category_ids: list[int],
+    settle_with_discount: bool = False,
 ) -> Receivable:
     if paid_at > date.today():
         raise HTTPException(status_code=400, detail="Payment date cannot be in the future")
@@ -733,7 +735,7 @@ def _register_payment(
         raise HTTPException(status_code=400, detail="Receivable already paid")
 
     payment_amount = _money(amount)
-    remaining = _money(receivable.total_amount) - _money(receivable.received_amount)
+    remaining = _money(receivable.remaining_amount)
     if payment_amount <= 0:
         raise HTTPException(status_code=400, detail="Payment amount must be greater than zero")
     if payment_amount > remaining:
@@ -742,17 +744,19 @@ def _register_payment(
     _set_receivable_categories(db, user_id, receivable, category_ids)
 
     transaction = _create_income_transaction(db, user_id, receivable, payment_amount, paid_at)
+    discount = remaining - payment_amount if settle_with_discount else Decimal("0.00")
     payment = ReceivablePayment(
         receivable_id=receivable.id,
         transaction_id=transaction.id,
         amount=payment_amount,
+        discount_amount=discount,
         paid_at=paid_at,
     )
     db.add(payment)
     receivable.received_amount = _money(receivable.received_amount) + payment_amount
+    receivable.discount_amount = _money(receivable.discount_amount) + discount
 
-    if _money(receivable.received_amount) >= _money(receivable.total_amount):
-        receivable.received_amount = _money(receivable.total_amount)
+    if _money(receivable.received_amount) + _money(receivable.discount_amount) >= _money(receivable.total_amount):
         receivable.status = "paid"
         receivable.paid_at = paid_at
     else:
@@ -780,7 +784,7 @@ def receivable_board_summary(
     for members in groups.values():
         counts[_group_status([status for _, status in members])] += 1
         for row, status in members:
-            remaining = max(_money(row.total_amount) - _money(row.received_amount), Decimal("0.00"))
+            remaining = max(_money(row.total_amount) - _money(row.received_amount) - _money(row.discount_amount), Decimal("0.00"))
             if status != "paid":
                 total_open += remaining
                 open_count += 1
@@ -1141,7 +1145,7 @@ def update_receivable(
         receivable.description = data["description"].strip()
     if "total_amount" in data:
         next_total = _money(data["total_amount"])
-        if next_total < _money(receivable.received_amount):
+        if next_total < _money(receivable.received_amount) + _money(receivable.discount_amount):
             raise HTTPException(status_code=400, detail="Total amount cannot be lower than received amount")
         receivable.total_amount = next_total
     if "due_date" in data:
@@ -1196,7 +1200,7 @@ def mark_receivable_paid(
     current_user: User = Depends(get_current_user),
 ):
     receivable = _load_receivable(db, receivable_id, current_user.id)
-    remaining = _money(receivable.total_amount) - _money(receivable.received_amount)
+    remaining = _money(receivable.remaining_amount)
     category_ids = category_ids_from_payload(payload)
     if category_ids is None:
         category_ids = receivable.category_ids
@@ -1214,7 +1218,7 @@ def create_receivable_payment(
     category_ids = category_ids_from_payload(payload)
     if category_ids is None:
         category_ids = receivable.category_ids
-    return _register_payment(db, current_user.id, receivable, payload.amount, payload.paid_at, category_ids)
+    return _register_payment(db, current_user.id, receivable, payload.amount, payload.paid_at, category_ids, payload.settle_with_discount)
 
 
 @router.delete("/{receivable_id}/payments/{payment_id}", response_model=ReceivableOut)
@@ -1230,6 +1234,7 @@ def delete_receivable_payment(
         raise HTTPException(status_code=404, detail="Receivable payment not found")
 
     receivable.received_amount = max(_money(receivable.received_amount) - _money(payment.amount), Decimal("0.00"))
+    receivable.discount_amount = max(_money(receivable.discount_amount) - _money(payment.discount_amount), Decimal("0.00"))
     transaction_id = payment.transaction_id
     db.delete(payment)
 

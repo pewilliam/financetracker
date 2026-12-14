@@ -310,6 +310,7 @@ export default function ReceivableDetailsModal({
               <span>{tt("receivables.received", "Recebido")}</span>
               <strong>{formatMoney(group.received_amount, language)}</strong>
             </div>
+            {Number(group.discount_amount || 0) > 0 && <div><span>{language === "en-US" ? "Discount" : "Desconto"}</span><strong>{formatMoney(group.discount_amount, language)}</strong></div>}
             <div className="receivable-summary-remaining">
               <span>{tt("receivables.remaining", "Restante")}</span>
               <strong>{formatMoney(group.remaining_amount, language)}</strong>
