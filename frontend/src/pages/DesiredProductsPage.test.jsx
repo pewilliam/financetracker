@@ -65,6 +65,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -240,6 +241,8 @@ it("shows expired offers without using them to reach the target price", async ()
 });
 
 it("projects the selected offer across its installment months without recording a purchase", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 9, 6, 12));
   const user = userEvent.setup();
   const offer = { id: 7, store: "Loja Parcelada", price: "600.00", total_cost: "600.00", payment_method: "credit", installment_count: 3, installment_amount: "200.00", recorded_at: "2026-10-06", price_history: [], is_expired: false };
   const installmentProduct = { ...product, planned_purchase_date: "2026-11-05", best_offer_id: 7, best_price: "600.00", highest_price: "600.00", offer_count: 1, offers: [offer] };

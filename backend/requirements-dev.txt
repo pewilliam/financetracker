@@ -1,3 +1,5 @@
 -r requirements.txt
+# FastAPI 0.143 imports the logs namespace deprecated in OpenTelemetry 1.46.
+opentelemetry-api==1.45.3
 httpx==0.28.1
 freezegun==1.5.5

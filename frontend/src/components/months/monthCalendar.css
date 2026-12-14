@@ -105,6 +105,7 @@
 .month-calendar-entry.is-detailed .month-calendar-entry-amount { grid-column: 3; grid-row: 1; font-size: 12px; }
 .month-calendar-entry.is-detailed .month-calendar-entry-status { grid-column: 4; }
 .month-day-modal-footer .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.month-day-modal-footer .btn-primary { color: var(--color-bg-dark); }
 @media (max-width: 940px) {
   .month-calendar-grid { min-width: 980px; }
   .month-calendar-weekdays, .month-calendar-week { grid-template-columns: repeat(7, minmax(0, 1fr)); }
