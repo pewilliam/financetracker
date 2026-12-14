@@ -6457,9 +6457,6 @@ button.installment-badge:focus-visible { filter: brightness(.94); outline: 0; }
   background: var(--card);
   color: var(--text);
 }
-.invoice-modal-body .receivable-settlement-options { border: 0; padding: 0; margin: 0; }
-.invoice-modal-body .receivable-settlement-options label { display: flex; align-items: center; gap: 8px; }
-.invoice-modal-body .receivable-settlement-options input { width: auto; height: auto; padding: 0; }
 .invoice-modal-body .date-input-shell input {
   height: 42px;
   border: 0;
@@ -7239,6 +7236,100 @@ button.installment-badge:focus-visible { filter: brightness(.94); outline: 0; }
   color: var(--text);
   font-size: 18px;
 }
+.modal-card.receivable-payment-modal { width: min(440px, 100%); }
+.receivable-payment-modal .invoice-modal-body { gap: 13px; padding: 16px; }
+.receivable-payment-modal .modal-actions { padding-inline: 16px; }
+.receivable-payment-modal .btn-primary { color: var(--color-bg-dark); }
+.receivable-payment-amount { display: grid; gap: 7px; }
+.receivable-payment-amount input {
+  width: 100%;
+  background: color-mix(in srgb, var(--primary) 5%, var(--card));
+  font-weight: 750;
+}
+.receivable-payment-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.receivable-payment-presets button {
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.receivable-payment-presets button:hover {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, var(--card));
+  color: var(--text);
+}
+.receivable-payment-presets button:focus-visible,
+.receivable-settlement-option:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.receivable-settlement-options { min-width: 0; border: 0; padding: 0; margin: 0; }
+.receivable-settlement-options legend {
+  padding: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.receivable-settlement-options legend strong {
+  display: inline-block;
+  margin-inline-start: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--planned-soft);
+  color: var(--planned-text);
+  font-variant-numeric: tabular-nums;
+}
+.receivable-settlement-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.invoice-modal-body .receivable-settlement-option {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  align-content: start;
+  gap: 5px 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  cursor: pointer;
+  font-size: 12px;
+}
+.receivable-settlement-option:hover { border-color: var(--primary); }
+.receivable-settlement-option:has(input:checked) {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, var(--card));
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.receivable-settlement-option > strong { color: var(--text); }
+.receivable-settlement-option > span { grid-column: 1 / -1; font-size: 11px; font-weight: 500; overflow-wrap: anywhere; }
+.invoice-modal-body .receivable-settlement-option input {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.invoice-modal-body .receivable-settlement-option input:checked { border-color: var(--primary); background: var(--primary); }
+@media (forced-colors: active) {
+  .invoice-modal-body .receivable-settlement-option input { appearance: auto; }
+}
+.receivable-settlement-summary {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.receivable-settlement-summary strong { color: var(--text); font-variant-numeric: tabular-nums; }
 .simulation-page {
   min-width: 0;
   padding-bottom: 18px;
