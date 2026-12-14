@@ -38,7 +38,7 @@ export default function ReceivablePaymentModal({ data, setData, categories = [],
   return (
     <div className="modal-layer receivable-action-layer">
       <button className="modal-backdrop" type="button" onClick={onClose} tabIndex={-1} aria-hidden="true" />
-      <form className="modal-card invoice-modal receivable-payment-modal" onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="receivable-payment-title">
+      <form className="modal-card invoice-modal" onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="receivable-payment-title">
         <header className="transaction-entry-titlebar compact">
           <span className="transaction-entry-icon"><Wallet size={21} /></span>
           <div className="transaction-entry-heading">

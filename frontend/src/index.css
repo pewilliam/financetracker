@@ -7236,10 +7236,6 @@ button.installment-badge:focus-visible { filter: brightness(.94); outline: 0; }
   color: var(--text);
   font-size: 18px;
 }
-.modal-card.receivable-payment-modal { width: min(440px, 100%); }
-.receivable-payment-modal .invoice-modal-body { gap: 13px; padding: 16px; }
-.receivable-payment-modal .modal-actions { padding-inline: 16px; }
-.receivable-payment-modal .btn-primary { color: var(--color-bg-dark); }
 .receivable-payment-amount { display: grid; gap: 7px; }
 .receivable-payment-amount input {
   width: 100%;
