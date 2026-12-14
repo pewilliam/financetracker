@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 from fastapi import HTTPException
+from freezegun import freeze_time
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -98,6 +99,7 @@ class CreditCardFlowTests(unittest.TestCase):
         self.db.close()
         self.engine.dispose()
 
+    @freeze_time("2026-10-20 12:00:00")
     def test_get_or_create_reuses_the_same_cycle_invoice(self):
         first = get_or_create_invoice(self.db, self.user.id, self.card, date(2026, 10, 20))
         second = get_or_create_invoice(self.db, self.user.id, self.card, date(2026, 10, 10))
@@ -124,6 +126,7 @@ class CreditCardFlowTests(unittest.TestCase):
         self.assertEqual(invoice.items[0].purchase_date, date(2026, 10, 20))
         self.assertEqual(invoice.linked_transaction.wallet_id, self.wallet.id)
 
+    @freeze_time("2026-10-20 12:00:00")
     def test_card_wallet_is_preferred_over_the_primary_wallet(self):
         extra = Wallet(
             user_id=self.user.id,

@@ -139,7 +139,16 @@ try {
   assert.equal(await page.getByRole('button', {name: 'Calendário', exact: true}).count(), 0, 'Calendar must not be available on mobile');
   assert.equal(await page.locator('.month-calendar-view').count(), 0, 'Calendar must not render on mobile');
   assert.equal(await page.evaluate(() => localStorage.getItem('months-view-mode')), 'calendar', 'Desktop preference should be preserved');
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The monthly table must not overflow the mobile page');
+  const mobileOverflow = await page.evaluate(() => {
+    const overflow = document.documentElement.scrollWidth - innerWidth;
+    if (overflow <= 0) return null;
+    const elements = [...document.body.querySelectorAll('*')]
+      .filter(node => node.getBoundingClientRect().right > innerWidth + 1)
+      .slice(0, 20)
+      .map(node => `${node.tagName}.${node.getAttribute('class') || ''}`);
+    return {overflow, elements};
+  });
+  assert.equal(mobileOverflow, null, `The monthly table must not overflow the mobile page: ${JSON.stringify(mobileOverflow)}`);
   if (process.env.KASHY_E2E_SCREENSHOT_DIR) await page.screenshot({path: `${process.env.KASHY_E2E_SCREENSHOT_DIR}/months-mobile-table.png`, fullPage: true});
   await page.locator('.month-list').waitFor();
   await page.getByRole('button', {name: 'Cards', exact: true}).click();

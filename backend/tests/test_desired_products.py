@@ -9,6 +9,7 @@ from unittest.mock import patch
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 import httpx
+from freezegun import freeze_time
 from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -80,6 +81,7 @@ class DesiredProductAPITests(unittest.TestCase):
         data = {"store": "Amazon", "price": "3499.00", "recorded_at": "2026-10-06", **values}
         return self.request("POST", f"/{product['id']}/offers", data, expected=201)
 
+    @freeze_time("2026-10-07 12:00:00", real_asyncio=True)
     def test_complete_create_compare_history_purchase_and_delete_flow(self):
         product = self.product(image_data=IMAGE, category="Tecnologia", priority="high", target_price="3200.00", planned_purchase_date="2026-11-01")
         self.assertEqual(product["image_data"], IMAGE)
@@ -246,6 +248,7 @@ class DesiredProductAPITests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
         self.assertEqual(self.client.get(PREFIX, headers={"Authorization": "Bearer invalid"}).status_code, 401)
 
+    @freeze_time("2026-10-07 12:00:00", real_asyncio=True)
     def test_money_validation_and_installment_rounding_preserve_comparison(self):
         product = self.product()
         product = self.offer(product, price="100.00", payment_method="credit", installment_count=3)
