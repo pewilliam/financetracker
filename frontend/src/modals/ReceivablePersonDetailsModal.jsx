@@ -10,7 +10,7 @@ export default function ReceivablePersonDetailsModal({ person, groups = [], scop
   const overdueGroups = groups.filter((group) => group.status === "overdue");
   const totalOpen = openGroups.reduce((sum, group) => sum + Number(group.remaining_amount || 0), 0);
   const totalOverdue = overdueGroups.reduce((sum, group) => sum + Number(group.remaining_amount || 0), 0);
-  const totalPaid = groups.reduce((sum, group) => sum + Number(group.total_amount || 0), 0);
+  const totalPaid = groups.reduce((sum, group) => sum + Number(group.received_amount || 0), 0);
 
   return (
     <div className="modal-layer receivable-action-layer">
