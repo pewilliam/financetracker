@@ -31,6 +31,8 @@ it("allows editing the received amount and prevents values above the remaining b
   expect(submit).toBeDisabled();
   await user.clear(amount);
   await user.type(amount, "40,50");
+  expect(screen.getByLabelText("Manter diferença pendente")).toBeChecked();
+  await user.click(screen.getByLabelText("Quitar a diferença como desconto"));
   await user.click(submit);
-  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ amount: "R$ 40,50" }));
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ amount: "R$ 40,50", settle_with_discount: true }));
 });

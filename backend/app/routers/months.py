@@ -164,7 +164,7 @@ def _wallet_balance_effects(db: Session, start: date, end: date, user_id: int) -
 
 
 def _remaining_amount(receivable: Receivable) -> Decimal:
-    return max(_to_decimal(receivable.total_amount) - _to_decimal(receivable.received_amount), Decimal("0.00"))
+    return max(_to_decimal(receivable.total_amount) - _to_decimal(receivable.received_amount) - _to_decimal(receivable.discount_amount), Decimal("0.00"))
 
 
 def _planned_receivable_out(receivable: Receivable) -> MonthPlannedReceivableOut:
@@ -248,13 +248,13 @@ def _projection_planned_total(
 
 def _open_receivable_remainings(db: Session, user_id: int) -> list[tuple[date, Decimal]]:
     rows = (
-        db.query(Receivable.due_date, Receivable.total_amount, Receivable.received_amount)
+        db.query(Receivable.due_date, Receivable.total_amount, Receivable.received_amount, Receivable.discount_amount)
         .filter(Receivable.user_id == user_id, Receivable.status != "paid")
         .all()
     )
     remainings: list[tuple[date, Decimal]] = []
-    for due_date, total_amount, received_amount in rows:
-        remaining = max(_to_decimal(total_amount) - _to_decimal(received_amount), Decimal("0.00"))
+    for due_date, total_amount, received_amount, discount_amount in rows:
+        remaining = max(_to_decimal(total_amount) - _to_decimal(received_amount) - _to_decimal(discount_amount), Decimal("0.00"))
         if remaining > 0:
             remainings.append((due_date, remaining))
     return remainings

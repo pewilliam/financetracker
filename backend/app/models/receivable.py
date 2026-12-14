@@ -13,6 +13,7 @@ class Receivable(Base):
     description = Column(String(255), nullable=False)
     total_amount = Column(Numeric(10, 2), nullable=False)
     received_amount = Column(Numeric(10, 2), nullable=False, default=0)
+    discount_amount = Column(Numeric(10, 2), nullable=False, default=0, server_default="0")
     due_date = Column(Date, nullable=False, index=True)
     status = Column(
         Enum("pending", "paid", "overdue", "partial", name="receivable_status"),
@@ -52,7 +53,7 @@ class Receivable(Base):
 
     @property
     def remaining_amount(self):
-        return max((self.total_amount or 0) - (self.received_amount or 0), 0)
+        return max((self.total_amount or 0) - (self.received_amount or 0) - (self.discount_amount or 0), 0)
 
     @property
     def linked_expense_excess_amount(self):

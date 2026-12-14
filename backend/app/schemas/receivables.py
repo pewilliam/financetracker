@@ -23,6 +23,7 @@ class ReceivablePersonOut(APIModel):
 
 class ReceivablePaymentCreate(APIModel):
     amount: PositiveMoney
+    settle_with_discount: bool = False
     paid_at: date
     category_id: Optional[int] = None
     category_ids: Optional[List[int]] = None
@@ -39,6 +40,7 @@ class ReceivablePaymentOut(APIModel):
     receivable_id: int
     transaction_id: Optional[int] = None
     amount: Decimal
+    discount_amount: Decimal = Decimal("0.00")
     paid_at: date
     created_at: Optional[datetime] = None
 
@@ -128,6 +130,7 @@ class ReceivableOut(APIModel):
     description: str
     total_amount: Decimal
     received_amount: Decimal
+    discount_amount: Decimal = Decimal("0.00")
     remaining_amount: Decimal
     due_date: date
     status: str

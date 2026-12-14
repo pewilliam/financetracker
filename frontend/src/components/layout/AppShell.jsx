@@ -858,7 +858,9 @@ export default function AppShell() {
     } catch (error) {
       const details = String(error?.message || "");
       toast.error(
-        details.includes("exceeds expense amount")
+        details.includes("Cancel the linked receivable payment")
+          ? "Para alterar o valor ou a data, cancele o pagamento nos detalhes do recebível e registre novamente."
+          : details.includes("exceeds expense amount")
           ? "O valor excede a parte disponível do gasto selecionado."
           : details.includes("422")
             ? "Dados inválidos ao salvar. Revise data e valor."
@@ -873,8 +875,8 @@ export default function AppShell() {
       toast.success("Item removido");
       setTransactionToDelete(null);
       await syncMonthCollections();
-    } catch {
-      toast.error("Erro ao remover item");
+    } catch (error) {
+      toast.error(String(error?.message || "").includes("Cancel the linked receivable payment") ? "Cancele o pagamento nos detalhes do recebível para remover este lançamento." : "Erro ao remover item");
     }
   };
 
@@ -1390,11 +1392,12 @@ export default function AppShell() {
       const amount = parseTypedMoneyInput(payload.amount, language);
       await createReceivablePayment(payload.receivable.id, {
         amount,
+        settle_with_discount: !!payload.settle_with_discount && amount < Number(payload.receivable.remaining_amount),
         paid_at: payload.paid_at,
         category_ids: (payload.category_ids || []).map(Number)
       });
       setReceivablePayment(null);
-      toast.success(amount === Number(payload.receivable.remaining_amount) ? "Conta marcada como paga" : "Pagamento parcial registrado");
+      toast.success(payload.settle_with_discount || amount === Number(payload.receivable.remaining_amount) ? "Conta marcada como paga" : "Pagamento parcial registrado");
       await Promise.all([syncReceivableCollections(), syncMonthCollections()]);
     } catch {
       toast.error("Erro ao registrar pagamento");

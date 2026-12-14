@@ -3,7 +3,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import InstallmentItem, InstallmentPurchase, Invoice, InvoiceItem, Receivable, Recurrence, Transaction, User
+from app.models import InstallmentItem, InstallmentPurchase, Invoice, InvoiceItem, Receivable, ReceivablePayment, Recurrence, Transaction, User
 from app.schemas.receivables import ReceivableExpenseLinkIn
 from app.schemas.transactions import TransactionBatchCreate, TransactionBatchOut, TransactionCreate, TransactionOut, TransactionUpdate
 from app.security import get_current_user
@@ -254,6 +254,9 @@ def update_transaction(
     _reject_invoice_transaction_edit(transaction, payload.invoice_id)
 
     data = payload.model_dump(exclude_unset=True)
+    payment = db.query(ReceivablePayment).filter(ReceivablePayment.transaction_id == transaction.id).first()
+    if payment and any(field in data and data[field] != getattr(transaction, field) for field in ("amount", "date", "type")):
+        raise HTTPException(status_code=400, detail="Cancel the linked receivable payment instead")
     expense_link_set = "expense_link" in data
     data.pop("expense_link", None)
     selected_category_ids = category_ids_from_payload(payload)
@@ -318,6 +321,9 @@ def delete_transaction(
     )
     if not transaction:
         raise HTTPException(status_code=404, detail="Transaction not found")
+
+    if db.query(ReceivablePayment.id).filter(ReceivablePayment.transaction_id == transaction.id).first():
+        raise HTTPException(status_code=400, detail="Cancel the linked receivable payment instead")
 
     if transaction.invoice_id:
         invoice = (
