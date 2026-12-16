@@ -1,11 +1,12 @@
 import re
+from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from app.database import get_db
 from app.models import Simulation, SimulationItem, User
-from app.routers.months import _build_month_summary
+from app.routers.months import _build_month_summary_series
 from app.schemas.simulations import (
     SimulationCreate,
     SimulationItemPayload,
@@ -180,30 +181,33 @@ def preview_simulation(
     _validate_item_categories(payload.items, payload.allocation_categories)
     _validate_reserve_sources(payload.reserve_source_item_positions, payload.items)
 
-    real_months = []
-    current_balance = Decimal("0.00")
-    for index in range(start_index, end_index + 1):
-        month_value = month_from_index(index)
-        if payload.include_real or index == start_index:
-            year, month = (int(part) for part in month_value.split("-"))
-            month_summary = _build_month_summary(db, year, month, current_user.id)
-            if index == start_index:
-                current_balance = month_summary.current_balance
-            income = month_summary.total_income if payload.include_real else Decimal("0.00")
-            expenses = month_summary.total_expenses if payload.include_real else Decimal("0.00")
-            closing = month_summary.projected_closing if payload.include_real else current_balance
-        else:
-            income = Decimal("0.00")
-            expenses = Decimal("0.00")
-            closing = current_balance
-        real_months.append(
+    last_real_index = end_index if payload.include_real else start_index
+    first_month = date(start_index // 12, start_index % 12 + 1, 1)
+    last_month = date(last_real_index // 12, last_real_index % 12 + 1, 1)
+    summaries = _build_month_summary_series(
+        db, first_month, last_month, current_user.id, include_projection_details=False,
+    )
+    current_balance = summaries[0].current_balance
+    if payload.include_real:
+        real_months = [
             RealMonth(
-                month=month_value,
-                total_income=income,
-                total_expenses=expenses,
-                projected_closing=closing,
+                month=f"{summary.year:04d}-{summary.month:02d}",
+                total_income=summary.total_income,
+                total_expenses=summary.total_expenses,
+                projected_closing=summary.projected_closing,
             )
-        )
+            for summary in summaries
+        ]
+    else:
+        real_months = [
+            RealMonth(
+                month=month_from_index(index),
+                total_income=Decimal("0.00"),
+                total_expenses=Decimal("0.00"),
+                projected_closing=current_balance,
+            )
+            for index in range(start_index, end_index + 1)
+        ]
 
     return calculate_planning(
         current_balance=current_balance,

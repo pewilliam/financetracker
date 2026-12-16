@@ -60,6 +60,7 @@ class MonthSummaryPerformanceTests(unittest.TestCase):
         self.assertEqual((march.opening_balance, march.closing_balance), (Decimal("400.00"), Decimal("600.00")))
         series = get_summary_series(2026, 3, 2, self.db, current_user)
         self.assertEqual([(item.year, item.month) for item in series], [(2026, 2), (2026, 3)])
+        self.assertEqual([item.transactions_projected_closing for item in series], [Decimal("400.00"), Decimal("600.00")])
 
         comparison_date = date(2026, 2, 15)
         for target_month in (1, 2, 3):
@@ -264,6 +265,78 @@ class MonthSummaryPerformanceTests(unittest.TestCase):
         self.assertEqual(october.planned_receivables_total, Decimal("105.00"))
         self.assertEqual(october.opening_balance, Decimal("1500.00"))
         self.assertEqual(october.closing_balance, Decimal("1400.00"))
+
+    def test_summary_series_batches_wallet_activity_and_carries_open_receivables(self):
+        primary = Wallet(user_id=self.user.id, name="Principal", initial_balance=100, tracking_started_on=date(2025, 12, 1))
+        reserve = Wallet(user_id=self.user.id, name="Reserva", initial_balance=50, tracking_started_on=date(2026, 2, 10))
+        new_wallet = Wallet(user_id=self.user.id, name="Nova", initial_balance=40, tracking_started_on=date(2026, 3, 1))
+        archived = Wallet(user_id=self.user.id, name="Arquivada", tracking_started_on=date(2025, 12, 1), active=False)
+        person = ReceivablePerson(user_id=self.user.id, name="Ana")
+        self.db.add_all([primary, reserve, new_wallet, archived, person])
+        self.db.flush()
+
+        for when, wallet, kind, amount in [
+            (date(2025, 12, 15), primary, "income", 20),
+            (date(2026, 1, 5), None, "income", 30),
+            (date(2026, 1, 10), primary, "expense", 10),
+            (date(2026, 1, 20), reserve, "income", 5),
+            (date(2026, 1, 22), archived, "expense", 100),
+            (date(2026, 2, 12), reserve, "income", 25),
+            (date(2026, 2, 20), primary, "expense", 15),
+        ]:
+            self.db.add(Transaction(
+                user_id=self.user.id, wallet=wallet, date=when, type=kind, amount=amount,
+            ))
+        for when, source, destination, amount in [
+            (date(2026, 1, 25), primary, reserve, 7),
+            (date(2026, 2, 14), primary, reserve, 20),
+            (date(2026, 2, 16), reserve, archived, 8),
+        ]:
+            self.db.add(WalletTransfer(
+                user_id=self.user.id, source_wallet=source, destination_wallet=destination,
+                date=when, amount=amount,
+            ))
+        self.db.add_all([
+            WalletAdjustment(
+                user_id=self.user.id, wallet=reserve, date=date(2026, 2, 11),
+                amount=3, balance_before=50, balance_after=53,
+            ),
+            Receivable(
+                user_id=self.user.id, person_id=person.id, description="Parcial",
+                total_amount=20, received_amount=5, discount_amount=3,
+                due_date=date(2026, 1, 28), status="partial",
+            ),
+            Receivable(
+                user_id=self.user.id, person_id=person.id, description="Fevereiro",
+                total_amount=8, due_date=date(2026, 2, 20), status="pending",
+            ),
+        ])
+        self.db.flush()
+        current_user = type("CurrentUser", (), {"id": self.user.id})()
+
+        statements = []
+        listener = lambda *args: statements.append(args[2])
+        event.listen(self.engine, "before_cursor_execute", listener)
+        try:
+            with patch("app.routers.months.app_today", return_value=date(2026, 2, 15)):
+                january, february, march = get_summary_series(2026, 3, 3, self.db, current_user)
+                short_count = len(statements)
+                statements.clear()
+                longer_series = get_summary_series(2026, 3, 12, self.db, current_user)
+        finally:
+            event.remove(self.engine, "before_cursor_execute", listener)
+
+        self.assertEqual(longer_series[-3:], [january, february, march])
+        self.assertEqual(len(statements), short_count)
+        self.assertEqual(january.transactions_projected_closing, Decimal("138.00"))
+        self.assertEqual(january.planned_receivables_total, Decimal("0.00"))
+        self.assertEqual(february.current_balance, Decimal("181.00"))
+        self.assertEqual(february.transactions_projected_closing, Decimal("158.00"))
+        self.assertEqual(february.prior_planned_receivables_total, Decimal("12.00"))
+        self.assertEqual(february.projected_closing, Decimal("178.00"))
+        self.assertEqual([item.amount for item in february.projection_receivables], [Decimal("12.00"), Decimal("8.00")])
+        self.assertEqual(march.current_balance, Decimal("198.00"))
+        self.assertEqual(march.projected_closing, Decimal("218.00"))
 
     def test_month_cards_use_the_same_invoice_projection_as_month_summary(self):
         card = CreditCard(
