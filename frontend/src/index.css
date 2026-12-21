@@ -151,7 +151,22 @@ button:focus-visible {
 .auth-card h1 { font-size: 28px; font-weight: 800; margin: 0; }
 .auth-card p, .muted { color: var(--muted); }
 .auth-submit { width: 100%; justify-content: center; }
-.auth-link { display: inline-block; margin-top: 18px; color: var(--primary); font-weight: 600; }
+.auth-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; margin-top: 18px; }
+.auth-link { color: var(--primary); font-weight: 600; }
+.form-stack label.auth-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  cursor: pointer;
+}
+.form-stack .auth-remember input {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
 .password-input-wrap {
   position: relative;
   display: block;
