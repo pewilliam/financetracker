@@ -1,10 +1,13 @@
 import calendar
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import accumulate
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, case, func, or_
-from sqlalchemy.orm import Session, noload, selectinload
+from sqlalchemy import and_, case, func, or_, tuple_
+from sqlalchemy.orm import Session, joinedload, noload, selectinload
 from app.database import get_db
 from app.models import CardSubscription, Category, InstallmentItem, InstallmentPurchase, Invoice, InvoiceItem, CreditCard, MonthlyBalance, Receivable, Transaction, User, Wallet, WalletAdjustment, WalletTransfer
 from app.schemas.months import (
@@ -72,8 +75,9 @@ def _month_bounds(year: int, month: int):
     return start, end, last_day
 
 
-def _opening_balance(db: Session, start: date, user_id: int) -> Decimal:
-    wallets = db.query(Wallet).filter(Wallet.user_id == user_id, Wallet.active.is_(True)).all()
+def _opening_balance(db: Session, start: date, user_id: int, *, wallets: list[Wallet] | None = None) -> Decimal:
+    if wallets is None:
+        wallets = db.query(Wallet).filter(Wallet.user_id == user_id, Wallet.active.is_(True)).all()
     if wallets:
         previous_day = start - timedelta(days=1)
         balances = wallet_balances_as_of(db, wallets, previous_day)
@@ -120,47 +124,59 @@ def _opening_balance(db: Session, start: date, user_id: int) -> Decimal:
 
 def _wallet_balance_effects(db: Session, start: date, end: date, user_id: int) -> dict[date, Decimal]:
     """Non-transaction ledger changes that affect consolidated balance inside a month."""
-    effects: dict[date, Decimal] = {}
     wallets = db.query(Wallet).filter(Wallet.user_id == user_id, Wallet.active.is_(True)).all()
-    if not wallets:
-        return effects
-    wallet_ids = [wallet.id for wallet in wallets]
+    effects, _ = _wallet_activity(db, wallets, start, end, user_id)
     for wallet in wallets:
         if start < wallet.tracking_started_on <= end:
-            effects[wallet.tracking_started_on] = effects.get(wallet.tracking_started_on, Decimal("0.00")) + money(wallet.initial_balance)
+            effects[wallet.tracking_started_on] += money(wallet.initial_balance)
+    return effects
+
+
+def _wallet_activity(
+    db: Session,
+    wallets: list[Wallet],
+    start: date,
+    end: date,
+    user_id: int,
+) -> tuple[defaultdict[date, Decimal], defaultdict[date, Decimal]]:
+    effects: defaultdict[date, Decimal] = defaultdict(Decimal)
+    other_transfers: defaultdict[date, Decimal] = defaultdict(Decimal)
+    if not wallets:
+        return effects, other_transfers
+
     tracking_started = {wallet.id: wallet.tracking_started_on for wallet in wallets}
     for row in db.query(WalletAdjustment.date, WalletAdjustment.amount, WalletAdjustment.wallet_id).filter(
-        WalletAdjustment.wallet_id.in_(wallet_ids),
+        WalletAdjustment.wallet_id.in_(tracking_started),
         WalletAdjustment.date >= start,
         WalletAdjustment.date <= end,
     ).all():
         if row.date >= tracking_started[row.wallet_id]:
-            effects[row.date] = effects.get(row.date, Decimal("0.00")) + money(row.amount)
-    active_ids = set(wallet_ids)
+            effects[row.date] += money(row.amount)
     transfers = db.query(
         WalletTransfer.date,
         WalletTransfer.amount,
+        WalletTransfer.user_id,
         WalletTransfer.source_wallet_id,
         WalletTransfer.destination_wallet_id,
     ).filter(
-        WalletTransfer.user_id == user_id,
         WalletTransfer.date >= start,
         WalletTransfer.date <= end,
         or_(
-            WalletTransfer.source_wallet_id.in_(wallet_ids),
-            WalletTransfer.destination_wallet_id.in_(wallet_ids),
+            WalletTransfer.source_wallet_id.in_(tracking_started),
+            WalletTransfer.destination_wallet_id.in_(tracking_started),
         ),
     ).all()
     for row in transfers:
-        source_counts = row.source_wallet_id in active_ids and row.date >= tracking_started[row.source_wallet_id]
-        destination_counts = row.destination_wallet_id in active_ids and row.date >= tracking_started[row.destination_wallet_id]
-        if source_counts and destination_counts:
+        source = tracking_started.get(row.source_wallet_id)
+        destination = tracking_started.get(row.destination_wallet_id)
+        source_counts = source is not None and row.date >= source
+        destination_counts = destination is not None and row.date >= destination
+        if source_counts == destination_counts:
             continue
-        if source_counts:
-            effects[row.date] = effects.get(row.date, Decimal("0.00")) - money(row.amount)
-        if destination_counts:
-            effects[row.date] = effects.get(row.date, Decimal("0.00")) + money(row.amount)
-    return effects
+        # Opening balances follow wallet IDs. Monthly movements also check the transfer owner.
+        ledger = effects if row.user_id == user_id else other_transfers
+        ledger[row.date] += money(row.amount) if destination_counts else -money(row.amount)
+    return effects, other_transfers
 
 
 def _remaining_amount(receivable: Receivable) -> Decimal:
@@ -217,22 +233,6 @@ def _prior_planned_receivables_total(db: Session, start: date, user_id: int) -> 
         (_remaining_amount(item) for item in receivables if _remaining_amount(item) > 0),
         Decimal("0.00"),
     )
-
-
-def _planned_receivables_total_for_projection(
-    planned_by_date: dict[date, list[Receivable]],
-    start: date,
-    end: date,
-    current_date: date,
-) -> Decimal:
-    """Open remaining amounts that should still count toward closing projection."""
-    if end < current_date:
-        return Decimal("0.00")
-    total = Decimal("0.00")
-    for due_date, receivables in planned_by_date.items():
-        if start <= due_date <= end:
-            total += sum((_remaining_amount(item) for item in receivables), Decimal("0.00"))
-    return total
 
 
 def _projection_planned_total(
@@ -459,21 +459,10 @@ def _build_month_data(db: Session, year: int, month: int, user_id: int, *, inclu
     )
 
 
-def _projection_details(
-    db: Session,
-    user_id: int,
-    year: int,
-    month: int,
-    current_date: date,
-) -> tuple[list[ProjectionReceivableOut], list[ProjectionInvoiceOut], Decimal]:
-    """Open receivables and the unpaid invoice forecast that still change this month's closing."""
-    start, end, _ = _month_bounds(year, month)
-    if end < current_date:
-        return [], [], Decimal("0.00")
-
+def _projected_receivables(db: Session, user_id: int, end: date) -> list[ProjectionReceivableOut]:
     receivables = (
         db.query(Receivable)
-        .options(selectinload(Receivable.person))
+        .options(joinedload(Receivable.person))
         .filter(
             Receivable.user_id == user_id,
             Receivable.due_date <= end,
@@ -482,7 +471,7 @@ def _projection_details(
         .order_by(Receivable.due_date, Receivable.id)
         .all()
     )
-    receivable_rows = [
+    return [
         ProjectionReceivableOut(
             origin=item.person_name or "",
             description=item.description,
@@ -493,6 +482,9 @@ def _projection_details(
         if _remaining_amount(item) > 0
     ]
 
+
+
+def _projected_invoices(db: Session, user_id: int, current_date: date) -> list[ProjectionInvoiceOut]:
     invoices = (
         db.query(Invoice)
         .options(selectinload(Invoice.card))
@@ -507,7 +499,6 @@ def _projection_details(
         today=current_date,
     )
     invoice_rows: list[ProjectionInvoiceOut] = []
-    invoice_total = Decimal("0.00")
     for invoice in presented:
         if getattr(invoice, "paid", False):
             continue
@@ -517,8 +508,6 @@ def _projection_details(
         payment_date = getattr(invoice, "planned_payment_date", None) or getattr(invoice, "payment_date", None)
         if payment_date is None:
             payment_date = card_payment_date(invoice.due_date, getattr(invoice, "card", None))
-        if payment_date > end:
-            continue
         current_total = _to_decimal(invoice.total_amount)
         invoice_rows.append(
             ProjectionInvoiceOut(
@@ -529,9 +518,24 @@ def _projection_details(
                 payment_date=payment_date,
             )
         )
-        invoice_total += difference
     invoice_rows.sort(key=lambda item: (item.payment_date, item.card_name))
-    return receivable_rows, invoice_rows, invoice_total
+    return invoice_rows
+
+
+def _projection_details(
+    db: Session,
+    user_id: int,
+    year: int,
+    month: int,
+    current_date: date,
+) -> tuple[list[ProjectionReceivableOut], list[ProjectionInvoiceOut], Decimal]:
+    """Open receivables and the unpaid invoice forecast that still change this month's closing."""
+    _, end, _ = _month_bounds(year, month)
+    if end < current_date:
+        return [], [], Decimal("0.00")
+    receivable_rows = _projected_receivables(db, user_id, end)
+    invoice_rows = [item for item in _projected_invoices(db, user_id, current_date) if item.payment_date <= end]
+    return receivable_rows, invoice_rows, sum((item.difference for item in invoice_rows), Decimal("0.00"))
 
 
 def _summarize_month_data(data: MonthResponse, today: date | None = None, db: Session | None = None, user_id: int | None = None) -> MonthSummaryOut:
@@ -597,6 +601,163 @@ def _summarize_month_data(data: MonthResponse, today: date | None = None, db: Se
     )
 
 
+@dataclass
+class _MonthlyActivity:
+    income: Decimal = Decimal("0.00")
+    expenses: Decimal = Decimal("0.00")
+    realized_net: Decimal = Decimal("0.00")
+    balance_effect: Decimal = Decimal("0.00")
+    realized_balance_effect: Decimal = Decimal("0.00")
+    opening_delta: Decimal = Decimal("0.00")
+
+    def add_balance_effect(self, amount: Decimal, realized: bool) -> None:
+        self.balance_effect += amount
+        self.opening_delta += amount
+        if realized:
+            self.realized_balance_effect += amount
+
+
+def _monthly_activity(
+    db: Session,
+    wallets: list[Wallet],
+    start: date,
+    end: date,
+    user_id: int,
+    today: date,
+) -> defaultdict[tuple[int, int], _MonthlyActivity]:
+    monthly: defaultdict[tuple[int, int], _MonthlyActivity] = defaultdict(_MonthlyActivity)
+    tracking_started = {wallet.id: wallet.tracking_started_on for wallet in wallets}
+    owner_filter = Transaction.user_id == user_id
+    if wallets:
+        owner_filter = or_(
+            and_(owner_filter, Transaction.wallet_id.is_(None)),
+            Transaction.wallet_id.in_(tracking_started),
+        )
+    transactions = (
+        db.query(
+            Transaction.date,
+            Transaction.type,
+            Transaction.wallet_id,
+            Transaction.user_id,
+            func.sum(Transaction.amount).label("amount"),
+        )
+        .filter(owner_filter, Transaction.date.between(start, end))
+        .group_by(Transaction.date, Transaction.type, Transaction.wallet_id, Transaction.user_id)
+        .all()
+    )
+    for row in transactions:
+        activity = monthly[row.date.year, row.date.month]
+        is_income = row.type == "income"
+        net = row.amount if is_income else -row.amount
+        tracking_start = tracking_started.get(row.wallet_id)
+        # Legacy opening balances include every owned transaction. Wallet-based
+        # opening balances use only tracked activity in active wallets.
+        if not wallets or (tracking_start is not None and row.date >= tracking_start):
+            activity.opening_delta += net
+        if row.user_id == user_id and (row.wallet_id is None or tracking_start is not None):
+            if is_income:
+                activity.income += row.amount
+            else:
+                activity.expenses += row.amount
+            if row.date <= today:
+                activity.realized_net += net
+
+    balance_effects, other_transfers = _wallet_activity(db, wallets, start, end, user_id)
+    for effect_date, amount in balance_effects.items():
+        monthly[effect_date.year, effect_date.month].add_balance_effect(amount, effect_date <= today)
+    for effect_date, amount in other_transfers.items():
+        monthly[effect_date.year, effect_date.month].opening_delta += amount
+    for wallet in wallets:
+        tracking_start = wallet.tracking_started_on
+        if start <= tracking_start <= end and tracking_start.day != 1:
+            monthly[tracking_start.year, tracking_start.month].add_balance_effect(
+                money(wallet.initial_balance), tracking_start <= today,
+            )
+    return monthly
+
+
+def _build_month_summary_series(
+    db: Session,
+    first_month: date,
+    last_month: date,
+    user_id: int,
+    *,
+    today: date | None = None,
+    include_projection_details: bool = True,
+) -> list[MonthSummaryOut]:
+    """Summarize a contiguous range whose endpoints are the first day of a month."""
+    current_date = today or app_today()
+    zero = Decimal("0.00")
+    _, end, _ = _month_bounds(last_month.year, last_month.month)
+    month_count = (last_month.year - first_month.year) * 12 + last_month.month - first_month.month + 1
+    month_starts = [_shift_date(first_month, offset) for offset in range(month_count)]
+
+    wallets = db.query(Wallet).filter(Wallet.user_id == user_id, Wallet.active.is_(True)).all()
+    opening = _opening_balance(db, first_month, user_id, wallets=wallets)
+    monthly = _monthly_activity(db, wallets, first_month, end, user_id, current_date)
+
+    wallet_openings: defaultdict[date, Decimal] = defaultdict(Decimal)
+    for wallet in wallets:
+        if first_month < wallet.tracking_started_on <= end and wallet.tracking_started_on.day == 1:
+            wallet_openings[wallet.tracking_started_on] += money(wallet.initial_balance)
+
+    legacy_openings = {}
+    if not wallets and month_count > 1:
+        periods = [(start.year, start.month) for start in month_starts[1:]]
+        legacy_openings = {
+            (year, month): amount
+            for year, month, amount in db.query(MonthlyBalance.year, MonthlyBalance.month, MonthlyBalance.opening_balance)
+            .filter(MonthlyBalance.user_id == user_id, tuple_(MonthlyBalance.year, MonthlyBalance.month).in_(periods))
+            .all()
+        }
+
+    receivables = _projected_receivables(db, user_id, end)
+    due_dates = [item.due_date for item in receivables]
+    receivable_totals = list(accumulate((item.amount for item in receivables), initial=zero))
+    invoices = _projected_invoices(db, user_id, current_date) if end >= current_date else []
+    payment_dates = [item.payment_date for item in invoices]
+    invoice_totals = list(accumulate((item.difference for item in invoices), initial=zero))
+
+    summaries = []
+    for start in month_starts:
+        year, month = start.year, start.month
+        _, end, _ = _month_bounds(year, month)
+        opening = legacy_openings.get((year, month), opening) + wallet_openings.get(start, zero)
+        activity = monthly[year, month]
+        total_net = activity.income - activity.expenses
+        closing = opening + total_net + activity.balance_effect
+        if end < current_date:
+            current_balance = closing
+        elif start > current_date:
+            current_balance = opening
+        else:
+            current_balance = opening + activity.realized_net + activity.realized_balance_effect
+
+        prior_total = receivable_totals[bisect_left(due_dates, start)]
+        receivable_count = bisect_right(due_dates, end) if end >= current_date else 0
+        invoice_count = bisect_right(payment_dates, end) if end >= current_date else 0
+        planned_total = receivable_totals[receivable_count]
+        invoice_total = invoice_totals[invoice_count]
+        summaries.append(MonthSummaryOut(
+            year=year,
+            month=month,
+            total_expenses=activity.expenses,
+            total_income=activity.income,
+            difference=activity.expenses - activity.income,
+            current_balance=current_balance,
+            projected_closing=closing + planned_total - invoice_total,
+            future_net=closing - current_balance,
+            planned_receivables_total=planned_total,
+            prior_planned_receivables_total=prior_total,
+            transactions_projected_closing=closing,
+            open_invoices_projected_total=invoice_total,
+            projection_receivables=receivables[:receivable_count] if include_projection_details else [],
+            projection_invoices=invoices[:invoice_count] if include_projection_details else [],
+        ))
+        opening += activity.opening_delta
+    return summaries
+
+
 def _build_month_summary(
     db: Session,
     year: int,
@@ -604,72 +765,8 @@ def _build_month_summary(
     user_id: int,
     today: date | None = None,
 ) -> MonthSummaryOut:
-    start, end, _ = _month_bounds(year, month)
-    current_date = today or app_today()
-    opening_balance = _opening_balance(db, start, user_id)
-    prior_planned_receivables_total = _prior_planned_receivables_total(db, start, user_id)
-    balance_effects = _wallet_balance_effects(db, start, end, user_id)
-    planned_by_date = _open_receivables_by_due_date(db, start, end, user_id)
-    transaction_rows = _visible_transactions(
-        db.query(Transaction.date, Transaction.type, Transaction.amount)
-        .filter(
-            Transaction.user_id == user_id,
-            Transaction.date >= start,
-            Transaction.date <= end,
-        ),
-        db,
-        user_id,
-    ).all()
-
-    total_income = sum((row.amount for row in transaction_rows if row.type == "income"), Decimal("0.00"))
-    total_expenses = sum((row.amount for row in transaction_rows if row.type == "expense"), Decimal("0.00"))
-    total_net = total_income - total_expenses
-    total_balance_effect = sum(balance_effects.values(), Decimal("0.00"))
-    in_month_planned = _planned_receivables_total_for_projection(
-        planned_by_date, start, end, current_date
-    )
-    planned_receivables_total = _projection_planned_total(
-        in_month_planned, prior_planned_receivables_total, end, current_date
-    )
-
-    if end < current_date:
-        current_balance = opening_balance + total_balance_effect + total_net
-        future_net = Decimal("0.00")
-    elif start > current_date:
-        current_balance = opening_balance
-        future_net = total_net + total_balance_effect
-    else:
-        current_net = sum(
-            (
-                row.amount if row.type == "income" else -row.amount
-                for row in transaction_rows
-                if row.date <= current_date
-            ),
-            Decimal("0.00"),
-        )
-        current_balance_effect = sum((amount for effect_date, amount in balance_effects.items() if effect_date <= current_date), Decimal("0.00"))
-        future_balance_effect = total_balance_effect - current_balance_effect
-        future_net = total_net - current_net + future_balance_effect
-        current_balance = opening_balance + current_net + current_balance_effect
-
-    transactions_projected_closing = current_balance + future_net
-    receivable_rows, invoice_rows, invoice_total = _projection_details(db, user_id, year, month, current_date)
-    return MonthSummaryOut(
-        year=year,
-        month=month,
-        total_expenses=total_expenses,
-        total_income=total_income,
-        difference=total_expenses - total_income,
-        current_balance=current_balance,
-        projected_closing=transactions_projected_closing + planned_receivables_total - invoice_total,
-        future_net=future_net,
-        planned_receivables_total=planned_receivables_total,
-        prior_planned_receivables_total=prior_planned_receivables_total,
-        transactions_projected_closing=transactions_projected_closing,
-        open_invoices_projected_total=invoice_total,
-        projection_receivables=receivable_rows,
-        projection_invoices=invoice_rows,
-    )
+    start, _, _ = _month_bounds(year, month)
+    return _build_month_summary_series(db, start, start, user_id, today=today)[0]
 
 
 @router.get("/summary-series", response_model=list[MonthSummaryOut])
@@ -680,12 +777,11 @@ def get_summary_series(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Summaries ending at year/month, oldest first. One call replaces the per-month fan-out."""
+    """Summaries ending at year/month, oldest first."""
     anchor = year * 12 + (month - 1)
-    return [
-        _build_month_summary(db, (anchor + offset) // 12, (anchor + offset) % 12 + 1, current_user.id)
-        for offset in range(1 - count, 1)
-    ]
+    last = date(anchor // 12, anchor % 12 + 1, 1)
+    first = _shift_date(last, 1 - count)
+    return _build_month_summary_series(db, first, last, current_user.id)
 
 
 @router.get("/{year}/{month}/days/{day}/wallets", response_model=DayWalletsOut)
