@@ -16,3 +16,7 @@ htmlcov/
 
 backend/.venv/
 frontend/node_modules/
+/frontend/dist/*
+!/frontend/dist/favicon.svg
+!/frontend/dist/logo.png
+!/frontend/dist/transparent-image.png

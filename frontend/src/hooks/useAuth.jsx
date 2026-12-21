@@ -34,9 +34,9 @@ export function AuthProvider({ children }) {
       user,
       loading,
       authenticated: Boolean(user),
-      async signIn(credentials) {
+      async signIn(credentials, rememberMe) {
         const payload = await login(credentials);
-        setToken(payload.access_token);
+        setToken(payload.access_token, rememberMe);
         setUser(payload.user);
       },
       async signUp(data) {

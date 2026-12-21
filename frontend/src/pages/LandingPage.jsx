@@ -151,7 +151,8 @@ function useLandingSeo() {
     document.title = title;
     document.body.classList.add("lp-open");
     const origin = window.location.origin;
-    const canonical = upsertLink("canonical", `${origin}/`);
+    const landingUrl = `${origin}/conheca`;
+    const canonical = upsertLink("canonical", landingUrl);
     const image = `${origin}/landing/print-painel.png`;
     document.querySelector('meta[property="og:image"]')?.setAttribute("content", image);
     document.querySelector('meta[name="twitter:image"]')?.setAttribute("content", image);
@@ -161,7 +162,7 @@ function useLandingSeo() {
       url.setAttribute("property", "og:url");
       document.head.appendChild(url);
     }
-    url.setAttribute("content", `${origin}/`);
+    url.setAttribute("content", landingUrl);
 
     const script = document.createElement("script");
     script.type = "application/ld+json";
@@ -241,7 +242,7 @@ export default function LandingPage() {
   return (
     <div className="lp">
       <header className={`lp-nav${menuOpen ? " is-open" : ""}`}>
-        <Link className="lp-brand" to="/" aria-label="Kashy365">
+        <Link className="lp-brand" to="/conheca" aria-label="Kashy365">
           <img src={BRAND_MARK_SRC} alt="" />
           <span><strong>Kashy</strong><em>365</em></span>
         </Link>

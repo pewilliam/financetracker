@@ -1,19 +1,18 @@
 import "@testing-library/jest-dom/vitest";
 import { useState } from "react";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import App from "./App.jsx";
 
-vi.mock("./hooks/useAuth.jsx", () => ({
-  useAuth: () => ({ loading: false, authenticated: true }),
-}));
+const { useAuth } = vi.hoisted(() => ({ useAuth: vi.fn() }));
+vi.mock("./hooks/useAuth.jsx", () => ({ useAuth }));
 
 vi.mock("./i18n/index.ts", () => ({
   useI18n: () => ({ t: (key) => key }),
 }));
 
-vi.mock("./pages/AuthPage.jsx", () => ({ default: () => <div>Auth</div> }));
+vi.mock("./pages/AuthPage.jsx", () => ({ default: ({ mode }) => <div>{mode}</div> }));
 vi.mock("./pages/LandingPage.jsx", () => ({ default: () => <div>Landing</div> }));
 vi.mock("./components/layout/AppShell.jsx", () => ({
   default: function PersistentShell() {
@@ -32,7 +31,24 @@ vi.mock("./components/layout/AppShell.jsx", () => ({
 }));
 
 describe("application routing", () => {
+  afterEach(cleanup);
+
+  it.each(["/", "/faturas"])("sends a visitor from %s to login", (route) => {
+    useAuth.mockReturnValue({ loading: false, authenticated: false });
+    render(<MemoryRouter initialEntries={[route]}><App /></MemoryRouter>);
+
+    expect(screen.getByText("login")).toBeInTheDocument();
+  });
+
+  it.each([false, true])("opens the public landing with authenticated=%s", (authenticated) => {
+    useAuth.mockReturnValue({ loading: false, authenticated });
+    render(<MemoryRouter initialEntries={["/conheca"]}><App /></MemoryRouter>);
+
+    expect(screen.getByText("Landing")).toBeInTheDocument();
+  });
+
   it.each(["/faturas", "/produtos-desejados/42"])("keeps the authenticated shell mounted when entering and leaving the dashboard from %s", async (route) => {
+    useAuth.mockReturnValue({ loading: false, authenticated: true });
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={[route]}><App /></MemoryRouter>);
 

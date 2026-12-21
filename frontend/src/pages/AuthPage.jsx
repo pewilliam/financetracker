@@ -31,6 +31,7 @@ export default function AuthPage({ mode }) {
   const navigate = useNavigate();
   const isRegister = mode === "register";
   const [form, setForm] = useState({ name: "", email: "", password: "", passwordConfirmation: "" });
+  const [rememberMe, setRememberMe] = useState(false);
   const [visiblePasswords, setVisiblePasswords] = useState({ password: false, passwordConfirmation: false });
   const [busy, setBusy] = useState(false);
   const [onboardingMode, setOnboardingMode] = useState("quick");
@@ -64,7 +65,7 @@ export default function AuthPage({ mode }) {
         }
         await auth.signUp(payload);
       }
-      else await auth.signIn({ email: form.email, password: form.password });
+      else await auth.signIn({ email: form.email, password: form.password }, rememberMe);
       toast.success(isRegister ? "Conta criada com sucesso" : "Login realizado");
       navigate("/");
     } catch (error) {
@@ -89,7 +90,7 @@ export default function AuthPage({ mode }) {
     <main className="auth-page">
       <Toaster position="top-right" />
       <section className="auth-card">
-        <Link className="auth-logo" to="/" aria-label="Página inicial do Kashy365"><img src={BRAND_MARK_SRC} alt="" aria-hidden="true" /></Link>
+        <div className="auth-logo"><img src={BRAND_MARK_SRC} alt="" /></div>
         <h1>Kashy365</h1>
         <p>{isRegister ? "Crie sua conta para começar." : "Entre para ver seus dados financeiros."}</p>
         <form className="form-stack" onSubmit={submit}>
@@ -107,6 +108,12 @@ export default function AuthPage({ mode }) {
             onChange={(event) => setForm({ ...form, password: event.target.value })}
             required
           />
+          {!isRegister && (
+            <label className="auth-remember">
+              <input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} />
+              <span>Manter conectado</span>
+            </label>
+          )}
           {isRegister && <>
             <PasswordField
               label="Confirmar senha"
@@ -143,9 +150,12 @@ export default function AuthPage({ mode }) {
           </>}
           <button className="btn btn-primary auth-submit" disabled={busy}>{busy ? "Aguarde..." : isRegister ? "Criar conta" : "Entrar"}</button>
         </form>
-        <Link className="auth-link" to={isRegister ? "/login" : "/register"}>
-          {isRegister ? "Já tenho conta" : "Criar cadastro"}
-        </Link>
+        <div className="auth-links">
+          <Link className="auth-link" to={isRegister ? "/login" : "/register"}>
+            {isRegister ? "Já tenho conta" : "Criar cadastro"}
+          </Link>
+          <Link className="auth-link" to="/conheca">Conheça o Kashy365</Link>
+        </div>
       </section>
     </main>
   );
