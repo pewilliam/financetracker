@@ -5,6 +5,9 @@ import { MemoryRouter } from "react-router-dom";
 import { I18nProvider, LANGUAGE_STORAGE_KEY } from "../../i18n/index.ts";
 import BottomNavigation from "./BottomNavigation.jsx";
 
+const { logout } = vi.hoisted(() => ({ logout: vi.fn() }));
+vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ logout }) }));
+
 function renderNavigation({ route = "/", ...props } = {}) {
   window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "pt-BR");
   return render(
@@ -37,8 +40,18 @@ describe("bottom navigation", () => {
     expect(screen.getByRole("menuitem", { name: "Simulador" })).toHaveClass("active");
     expect(screen.getByRole("menuitem", { name: "Configurações" })).toHaveAttribute("href", "/configuracoes");
     const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
-    expect(items.at(-2)).toBe("Tema");
-    expect(items.at(-1)).toBe("Configurações");
+    expect(items.slice(-3)).toEqual(["Tema", "Configurações", "Sair"]);
+  });
+
+  it("logs out from the More menu", async () => {
+    const user = userEvent.setup();
+    renderNavigation();
+
+    expect(screen.queryByRole("menuitem", { name: "Sair" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mais" }));
+    await user.click(screen.getByRole("menuitem", { name: "Sair" }));
+
+    expect(logout).toHaveBeenCalledTimes(1);
   });
 
   it("keeps More selected on a desired product details route", async () => {

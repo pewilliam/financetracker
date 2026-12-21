@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Calculator, CalendarDays, ChartPie, Coins, CreditCard, Ellipsis, Layers, LayoutDashboard, Moon, Receipt, Repeat2, Settings, ShoppingBag, Sun, Wallet } from "lucide-react";
+import { Calculator, CalendarDays, ChartPie, Coins, CreditCard, Ellipsis, Layers, LayoutDashboard, LogOut, Moon, Receipt, Repeat2, Settings, ShoppingBag, Sun, Wallet } from "lucide-react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "../../hooks/useAuth.jsx";
 import { useTheme } from "../../hooks/useTheme.js";
 import { useI18n } from "../../i18n/index.ts";
 
@@ -17,6 +18,7 @@ function isPathActive(pathname, path) {
 
 export default function BottomNavigation({ hidden = false }) {
   const { t } = useI18n();
+  const { logout } = useAuth();
   const { theme, setTheme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
@@ -258,6 +260,10 @@ export default function BottomNavigation({ hidden = false }) {
             <span>{t("bottomNavigation.theme")}</span>
           </button>
           {settingsLink && renderMenuLink(settingsLink)}
+          <button type="button" role="menuitem" className="bottom-navigation-logout" onClick={logout}>
+            <LogOut aria-hidden="true" />
+            <span>{t("sidebar.logout")}</span>
+          </button>
         </div>
       )}
       <div ref={surfaceRef} className="bottom-navigation-surface">

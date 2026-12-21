@@ -810,6 +810,9 @@ button:focus-visible {
     right: 0;
     bottom: calc(100% + 12px);
     width: 230px;
+    max-height: calc(100dvh - 112px);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
     display: grid;
     gap: 3px;
     border: 1px solid color-mix(in srgb, var(--border) 72%, rgba(255,255,255,.65));
@@ -858,6 +861,14 @@ button:focus-visible {
   .dark .bottom-navigation-more-menu a:hover,
   .dark .bottom-navigation-more-menu a.active,
   .dark .bottom-navigation-more-menu button:hover { color: var(--color-primary-light); }
+  .bottom-navigation-more-menu button.bottom-navigation-logout,
+  .bottom-navigation-more-menu button.bottom-navigation-logout:hover {
+    color: color-mix(in srgb, var(--expense) 82%, var(--text));
+  }
+  .bottom-navigation-more-menu button.bottom-navigation-logout:hover {
+    background: color-mix(in srgb, var(--expense) 12%, transparent);
+  }
+  .bottom-navigation-logout svg { color: inherit; }
 
   .app-layout.navigation-dock .content-inner { padding-bottom: 112px; }
 }
