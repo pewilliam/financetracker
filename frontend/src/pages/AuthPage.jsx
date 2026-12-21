@@ -108,12 +108,6 @@ export default function AuthPage({ mode }) {
             onChange={(event) => setForm({ ...form, password: event.target.value })}
             required
           />
-          {!isRegister && (
-            <label className="auth-remember">
-              <input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} />
-              <span>Manter conectado</span>
-            </label>
-          )}
           {isRegister && <>
             <PasswordField
               label="Confirmar senha"
@@ -148,7 +142,16 @@ export default function AuthPage({ mode }) {
               </div>}
             </section>
           </>}
-          <button className="btn btn-primary auth-submit" disabled={busy}>{busy ? "Aguarde..." : isRegister ? "Criar conta" : "Entrar"}</button>
+          <div className={isRegister ? undefined : "auth-login-actions"}>
+            {!isRegister && (
+              <label className={`switch-row auth-remember${rememberMe ? " active" : ""}`}>
+                <input type="checkbox" role="switch" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} />
+                <span>Manter conectado</span>
+                <i aria-hidden="true" />
+              </label>
+            )}
+            <button className="btn btn-primary auth-submit" disabled={busy}>{busy ? "Aguarde..." : isRegister ? "Criar conta" : "Entrar"}</button>
+          </div>
         </form>
         <div className="auth-links">
           <Link className="auth-link" to={isRegister ? "/login" : "/register"}>

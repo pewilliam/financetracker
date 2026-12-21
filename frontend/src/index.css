@@ -153,19 +153,51 @@ button:focus-visible {
 .auth-submit { width: 100%; justify-content: center; }
 .auth-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; margin-top: 18px; }
 .auth-link { color: var(--primary); font-weight: 600; }
-.form-stack label.auth-remember {
+.auth-login-actions {
+  display: grid;
+  justify-items: center;
+  justify-self: center;
+  gap: 12px;
+  width: min(240px, 100%);
+}
+.auth-login-actions label.auth-remember {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  gap: 12px;
   width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 6px 10px 6px 14px;
+  border-radius: 999px;
+  color: var(--text);
   cursor: pointer;
 }
-.form-stack .auth-remember input {
-  width: 16px;
-  height: 16px;
+.auth-login-actions .auth-remember input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   padding: 0;
-  accent-color: var(--primary);
-  cursor: pointer;
+  opacity: 0;
+}
+.auth-login-actions .auth-remember:hover { border-color: var(--primary); }
+.auth-login-actions .auth-remember:has(input:focus-visible),
+.auth-login-actions .auth-submit:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+.auth-login-actions .auth-submit {
+  min-height: 46px;
+  border-radius: 12px;
+  border-color: var(--color-primary-dark);
+  background: var(--color-primary-dark);
+}
+.auth-login-actions .auth-submit:not(:disabled):hover {
+  background: color-mix(in srgb, var(--color-primary-dark) 85%, black);
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-login-actions .auth-submit,
+  .auth-login-actions .auth-remember i,
+  .auth-login-actions .auth-remember i::after { transition: none; }
 }
 .password-input-wrap {
   position: relative;
