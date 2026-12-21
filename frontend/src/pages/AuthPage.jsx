@@ -87,12 +87,14 @@ export default function AuthPage({ mode }) {
   };
 
   return (
-    <main className="auth-page">
+    <main className={`auth-page${isRegister ? "" : " auth-page-login"}`}>
       <Toaster position="top-right" />
-      <section className="auth-card">
-        <div className="auth-logo"><img src={BRAND_MARK_SRC} alt="" /></div>
-        <h1>Kashy365</h1>
-        <p>{isRegister ? "Crie sua conta para começar." : "Entre para ver seus dados financeiros."}</p>
+      <section className="auth-card" aria-labelledby="auth-title">
+        <header className="auth-header">
+          <div className="auth-logo"><img src={BRAND_MARK_SRC} alt="" /></div>
+          <h1 id="auth-title">Kashy365</h1>
+          <p>{isRegister ? "Crie sua conta para começar." : "Entre para ver seus dados financeiros."}</p>
+        </header>
         <form className="form-stack" onSubmit={submit}>
           {isRegister && (
             <label><span>Nome</span><input autoComplete="name" minLength="2" maxLength="100" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></label>
