@@ -117,6 +117,29 @@ button:focus-visible {
 }
 ::-webkit-scrollbar-corner { background: transparent; }
 
+@property --scrollbar-thumb-inset {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 2px;
+}
+
+@media (any-hover: hover) and (any-pointer: fine) {
+  /* Reserve a fixed gutter and animate only the painted thumb. */
+  * { --scrollbar-thumb-inset: 2px; }
+  [data-scrollbar-hover] { --scrollbar-thumb-inset: 1px; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb {
+    background: linear-gradient(
+      var(--scrollbar-thumb-direction, to right),
+      transparent calc(var(--scrollbar-thumb-inset) - .5px),
+      var(--color-primary) calc(var(--scrollbar-thumb-inset) + .5px),
+      var(--color-primary) calc(100% - var(--scrollbar-thumb-inset) - .5px),
+      transparent calc(100% - var(--scrollbar-thumb-inset) + .5px)
+    );
+  }
+  ::-webkit-scrollbar-thumb:horizontal { --scrollbar-thumb-direction: to bottom; }
+}
+
 .center-screen, .auth-page {
   min-height: 100vh;
   display: grid;

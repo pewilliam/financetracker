@@ -4,7 +4,10 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App.jsx";
 import { AuthProvider } from "./hooks/useAuth.jsx";
 import { I18nProvider } from "./i18n/index.ts";
+import { setupScrollbarHover } from "./scrollbarHover.js";
 import "./index.css";
+
+setupScrollbarHover();
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

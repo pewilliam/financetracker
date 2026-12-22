@@ -25,10 +25,16 @@ try {
   await page.getByRole('button', {name: 'Entrar', exact: true}).click();
   await page.waitForURL(`${webUrl}/`);
   const assertCustomScrollbar = async locator => {
-    const style = await locator.evaluate(node => CSS.supports('selector(::-webkit-scrollbar)')
-      ? getComputedStyle(node, '::-webkit-scrollbar').width
-      : getComputedStyle(node).scrollbarWidth);
-    assert.ok(style === '4px' || style === 'thin', `Unexpected scrollbar: ${style}`);
+    const { width, expected } = await locator.evaluate(node => {
+      if (!CSS.supports('selector(::-webkit-scrollbar)')) {
+        return { width: getComputedStyle(node).scrollbarWidth, expected: 'thin' };
+      }
+      return {
+        width: getComputedStyle(node, '::-webkit-scrollbar').width,
+        expected: matchMedia('(any-hover: hover) and (any-pointer: fine)').matches ? '8px' : '4px',
+      };
+    });
+    assert.equal(width, expected);
   };
   const routes = ['/', '/meses', '/categorias', '/carteiras', '/produtos-desejados', '/faturas', '/cartoes', '/parcelamentos', '/assinaturas', '/simulador', '/recebiveis', '/configuracoes'];
   for (const viewport of [{width: 1440, height: 1000}, {width: 390, height: 844}]) {
